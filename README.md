@@ -1,9 +1,11 @@
 # Focus Stacking Calculator
 
 Calculateur de séquences de focus stacking (Windows et Android).
-**Phase 1** : moteur de calcul pur Kotlin (`engine`), tests unitaires, CI GitHub.
+**Phases 1-2** : moteur de calcul (`engine`), validation de référence, profils/projets et format JSON (`data`), tests, CI GitHub.
 
 - `engine/` : moteur optique sans aucune dépendance UI, réutilisable par FocusForge.
+- `data/` : bibliothèque de profils (créer/modifier/supprimer), projets, import/export JSON versionné.
+- `docs/FORMAT_DONNEES.md` : format de fichier.
 - `docs/FORMULES.md` : formules, hypothèses et limites.
 - `.github/workflows/ci.yml` : exécute les tests à chaque push.
 

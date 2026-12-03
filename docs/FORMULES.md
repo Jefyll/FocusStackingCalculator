@@ -31,5 +31,8 @@ Premier centre `z₁ = −M + DOF_use/2`, centres suivants `z_i = z₁ + (i−1)
 - Les distances sont celles du plan de netteté dans l'espace objet ; la conversion en course de rail ou de bague de mise au point dépend du matériel (hors périmètre).
 - La mise au point peut « respirer » (variation du grossissement) selon l'objectif : à vérifier par une séquence de test.
 
-## Références à confronter lors de la validation (phase 2)
-Formule macro `DOF = 2Nc(1+m/P)/m²` (Wikipedia « Depth of field », Cambridge in Colour, Allen & Triantaphillidou, *The Manual of Photography*), et disque d'Airy `1,22·λ·N` pour le rayon (Hecht, *Optics*). Une confrontation numérique avec ces références reste à faire ; elle n'est pas encore documentée comme terminée.
+## Validation (phase 2)
+`ReferenceValidationTest` compare la formule du moteur au modèle exact de lentille mince (distance hyperfocale), calculé indépendamment : écart relatif < 0,5 % sur 126 combinaisons (N de f/2,8 à f/22, m de 0,1 à 2, trois cercles de confusion, f = 100 mm), avec des valeurs de référence figées dans les tests. L'écart observé est d'environ 0,2 % au maximum, et il croît pour les grandes valeurs de N·c/(m·f) (faible grossissement, petite ouverture). Les valeurs ci-dessus valident le modèle de calcul, pas le comportement d'un objectif réel : seule une séquence de test sur le matériel peut le faire.
+
+## Références
+Formule macro `DOF = 2Nc(1+m/P)/m²` et formule exacte via l'hyperfocale (Wikipedia « Depth of field », Cambridge in Colour, Allen & Triantaphillidou, *The Manual of Photography*) ; disque d'Airy (Hecht, *Optics*).
