@@ -17,11 +17,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-      - name: Tests du moteur de calcul
-        run: gradle :engine:test --stacktrace
+      - name: Tests (moteur + données)
+        run: gradle test --stacktrace
       - name: Rapport de tests
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rapport-tests-engine
-          path: engine/build/reports/tests/test
+          name: rapports-tests
+          path: "**/build/reports/tests/test"
