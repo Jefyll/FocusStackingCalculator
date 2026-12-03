@@ -53,7 +53,7 @@ class ReferenceValidationTest {
     @Test fun reducingSensorCocIncreasesShotCount() {
         val lens = Presets.canonRf100Macro
         fun shots(c: Double) = StackCalculator.compute(
-            StackInput(SensorProfile("x", 22.3, 14.8, 6960, 4640, c), lens, 5.6, 1.0, 10.0, 0.3),
+            StackInput(SensorProfile("x", 22.3, 14.8, 6960, 4640, c), lens, 4.0, 1.0, 10.0, 0.3),
         ).numberOfShots
         assertTrue(shots(0.015) > shots(0.030))
     }
