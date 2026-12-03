@@ -1,10 +1,11 @@
 # Focus Stacking Calculator
 
 Calculateur de séquences de focus stacking (Windows et Android).
-**Phases 1-2** : moteur de calcul (`engine`), validation de référence, profils/projets et format JSON (`data`), tests, CI GitHub.
+**Phases 1-3** : moteur de calcul (`engine`), profils/projets et format JSON (`data`), interface Windows Compose (`app`) avec visualisations et tableau des prises, tests, CI GitHub.
 
 - `engine/` : moteur optique sans aucune dépendance UI, réutilisable par FocusForge.
 - `data/` : bibliothèque de profils (créer/modifier/supprimer), projets, import/export JSON versionné.
+- `app/` : interface Windows (Compose Desktop) : calculateur, graphiques de séquence, tableau des prises.
 - `docs/FORMAT_DONNEES.md` : format de fichier.
 - `docs/FORMULES.md` : formules, hypothèses et limites.
 - `.github/workflows/ci.yml` : exécute les tests à chaque push.
@@ -18,3 +19,6 @@ val r = StackCalculator.compute(
 )
 println("${r.numberOfShots} prises, pas ${r.effectiveStepMm} mm")
 ```
+
+## Obtenir l'application Windows
+Onglet **Actions** > dernier run « CI » > section *Artifacts* > `FocusStackingCalculator-windows`. Décompressez, lancez `FocusStackingCalculator.exe` (Windows peut afficher un avertissement SmartScreen : l'exécutable n'est pas signé).

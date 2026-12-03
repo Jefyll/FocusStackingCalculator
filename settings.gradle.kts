@@ -2,10 +2,14 @@ pluginManagement {
     repositories {
         gradlePluginPortal()
         mavenCentral()
+        google()
     }
 }
 dependencyResolutionManagement {
-    repositories { mavenCentral() }
+    repositories {
+        mavenCentral()
+        google()
+    }
 }
 rootProject.name = "focus-stacking-calculator"
-include(":engine", ":data")
+include(":engine", ":data", ":app")

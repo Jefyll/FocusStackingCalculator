@@ -1,0 +1,244 @@
+package focusstack.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import focusstack.data.ProfileLibrary
+import focusstack.data.Workspace
+import focusstack.engine.StackResult
+import focusstack.engine.StackStatus
+
+@Composable
+fun App() {
+    val library = remember { Workspace().library }
+    var fields by remember {
+        mutableStateOf(FormFields(sensorId = library.sensors.first().id, lensId = library.lenses.first().id))
+    }
+    val computation = remember(fields) { FormParser.compute(fields, library) }
+
+    AppTheme {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Row(Modifier.fillMaxSize()) {
+                ConfigPanel(library, fields, { fields = it }, Modifier.width(360.dp).fillMaxHeight())
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    when (computation) {
+                        is Computation.Invalid -> MessageCard(computation.message, error = true)
+                        is Computation.Success -> ResultsView(computation.result)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultsView(r: StackResult) {
+    if (r.status != StackStatus.OK) {
+        MessageCard(explain(r), error = true)
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+        HeroCard(r, Modifier.weight(1.3f))
+        MetricCard("Pas recommandé", "${fmt(r.effectiveStepMm, 3)} mm", "pas maximal ${fmt(r.requestedStepMm, 3)} mm", Modifier.weight(1f))
+        MetricCard("Profondeur de champ exploitable", "${fmt(r.usableDofMm, 3)} mm", "conventionnelle ${fmt(r.conventionalDofMm, 3)} mm", Modifier.weight(1f))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+        MetricCard("Chevauchement effectif", "${fmt(r.effectiveOverlap * 100, 1)} %", "demandé ${fmt(r.input.overlap * 100, 0)} %", Modifier.weight(1f))
+        MetricCard("Distance à couvrir", "${fmt(r.totalCoverageMm, 2)} mm", "course ${fmt(r.totalTravelMm, 3)} mm", Modifier.weight(1f))
+        MetricCard("Diffraction (Airy)", "${fmt(r.airyDiskMm * 1000, 1)} µm", "${fmt(r.diffractionToPixelRatio, 1)} px · résolution conservée ${fmt(r.retainedResolutionPct, 0)} %", Modifier.weight(1f))
+        r.estimatedSeconds?.let { MetricCard("Durée estimée", formatSeconds(it), "${r.numberOfShots} prises", Modifier.weight(1f)) }
+    }
+
+    Panel("Séquence de mise au point") {
+        SequenceChart(r)
+        Spacer(Modifier.height(8.dp))
+        Text(explain(r), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Panel("Progression des prises") { ProgressChart(r) }
+    Panel("Tableau des prises") {
+        Box(Modifier.height(320.dp)) { ShotTable(r.shots) }
+    }
+    if (r.warnings.isNotEmpty()) {
+        Panel("Avertissements") {
+            r.warnings.forEach { Text("• $it", fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(bottom = 4.dp)) }
+        }
+    }
+    Text(StackResult.DISCLAIMER, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun Panel(title: String, content: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 10.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun HeroCard(r: StackResult, modifier: Modifier) {
+    Card(
+        modifier,
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Text("Nombre de photographies", fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimary)
+            Text("${r.numberOfShots}", fontSize = 56.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+            Text("estimation théorique", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimary)
+        }
+    }
+}
+
+@Composable
+private fun MetricCard(label: String, value: String, sub: String, modifier: Modifier) {
+    Card(
+        modifier,
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun MessageCard(text: String, error: Boolean) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Text(
+            text,
+            Modifier.padding(18.dp),
+            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun ConfigPanel(
+    library: ProfileLibrary,
+    fields: FormFields,
+    onChange: (FormFields) -> Unit,
+    modifier: Modifier,
+) {
+    Column(
+        modifier.background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Focus Stacking", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text("Calculateur de séquence", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(4.dp))
+
+        val sensor = library.sensors.firstOrNull { it.id == fields.sensorId }
+        val lens = library.lenses.firstOrNull { it.id == fields.lensId }
+
+        Dropdown("Appareil photo", library.sensors, sensor, { it.name }) { onChange(fields.copy(sensorId = it.id)) }
+        sensor?.let {
+            Text(
+                "Pixel ${fmt(it.toEngine().pixelPitchMm * 1000, 2)} µm · cercle de confusion ${fmt(it.circleOfConfusionMm, 3)} mm",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Dropdown("Objectif", library.lenses, lens, { it.name }) { onChange(fields.copy(lensId = it.id)) }
+        lens?.let {
+            Text(
+                "f = ${fmt(it.focalLengthMm, 0)} mm · f/${fmt(it.maxAperture, 1)} à f/${fmt(it.minAperture, 0)}" +
+                    (it.maxMagnification?.let { m -> " · jusqu'à ${fmt(m, 1)}×" } ?: ""),
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        NumberField("Ouverture (f/)", fields.aperture) { onChange(fields.copy(aperture = it)) }
+        NumberField("Grossissement (×)", fields.magnification) { onChange(fields.copy(magnification = it)) }
+        NumberField("Profondeur totale du sujet (mm)", fields.depthMm) { onChange(fields.copy(depthMm = it)) }
+        NumberField("Chevauchement souhaité (%)", fields.overlapPct) { onChange(fields.copy(overlapPct = it)) }
+        NumberField("Marge de sécurité (mm, de chaque côté)", fields.marginMm) { onChange(fields.copy(marginMm = it)) }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Switch(checked = fields.advanced, onCheckedChange = { onChange(fields.copy(advanced = it)) })
+            Text("Mode avancé")
+        }
+        if (fields.advanced) {
+            NumberField("Longueur d'onde (nm)", fields.wavelengthNm) { onChange(fields.copy(wavelengthNm = it)) }
+            NumberField("Rigueur du flou (1 = cercle de confusion)", fields.blurFactor) { onChange(fields.copy(blurFactor = it)) }
+            NumberField("Temps par prise (s, optionnel)", fields.secondsPerShot) { onChange(fields.copy(secondsPerShot = it)) }
+        }
+    }
+}
+
+@Composable
+private fun NumberField(label: String, value: String, onChange: (String) -> Unit) {
+    val bad = value.isNotBlank() && FormParser.parseNumber(value) == null
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        isError = bad,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun <T> Dropdown(label: String, items: List<T>, selected: T?, text: (T) -> String, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box {
+            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(selected?.let(text) ?: "—", maxLines = 1)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                items.forEach { item ->
+                    DropdownMenuItem(text = { Text(text(item)) }, onClick = { onSelect(item); open = false })
+                }
+            }
+        }
+    }
+}
