@@ -48,3 +48,9 @@ fun formatSeconds(seconds: Double): String {
         else -> "$s s"
     }
 }
+
+/** Nombre pour champ de saisie : virgule décimale, zéros inutiles supprimés (22,3 ; 0,019 ; 32). */
+fun plain(value: Double, maxDecimals: Int = 4): String {
+    val s = fmt(value, maxDecimals)
+    return if (s.contains(',')) s.trimEnd('0').trimEnd(',') else s
+}

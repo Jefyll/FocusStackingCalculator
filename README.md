@@ -6,6 +6,7 @@ Calculateur de séquences de focus stacking (Windows et Android).
 - `engine/` : moteur optique sans aucune dépendance UI, réutilisable par FocusForge.
 - `data/` : bibliothèque de profils (créer/modifier/supprimer), projets, import/export JSON versionné.
 - `app/` : interface Windows (Compose Desktop) : calculateur, graphiques de séquence, tableau des prises.
+- Les profils d'appareils et d'objectifs se gèrent dans l'application (bouton « Gérer les appareils et objectifs ») et sont enregistrés dans `~/.focusstack/workspace.json`.
 - `docs/FORMAT_DONNEES.md` : format de fichier.
 - `docs/FORMULES.md` : formules, hypothèses et limites.
 - `.github/workflows/ci.yml` : exécute les tests à chaque push.
