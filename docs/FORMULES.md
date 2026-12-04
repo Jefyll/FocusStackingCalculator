@@ -31,6 +31,16 @@ Premier centre `z₁ = −M + DOF_use/2`, centres suivants `z_i = z₁ + (i−1)
 - Les distances sont celles du plan de netteté dans l'espace objet ; la conversion en course de rail ou de bague de mise au point dépend du matériel (hors périmètre).
 - La mise au point peut « respirer » (variation du grossissement) selon l'objectif : à vérifier par une séquence de test.
 
+## Risque de zones non couvertes
+La couverture mathématique garantie suppose que la profondeur de champ réelle égale celle du calcul. Pour mesurer la sensibilité à une erreur, on simule une profondeur de champ réelle `a = DOF_use · (1 − e)` et on cherche les parties du SUJET `[0 ; D]` situées hors de toutes les zones `[z_i ± a/2]`.
+
+- Plusieurs images : la couverture reste continue tant que `e ≤ min(recouvrement effectif ; 2·M / DOF_use)` (le premier terme concerne les recouvrements, le second les extrémités, que la marge `M` absorbe).
+- Une seule image : `e ≤ 1 − D / DOF_use`.
+- Niveau indicatif (seuils heuristiques, non issus de la physique) : élevé sous 10 % de tolérance, modéré sous 20 %.
+
+## Limites aux forts grossissements
+Les formules de lentille mince (approximation paraxiale) deviennent moins fiables quand l'ouverture effective est très grande (N_eff < 4 : l'application avertit). Le rapport pupillaire P, rarement publié, vaut 1,0 par défaut ; la respiration de mise au point (variation de m pendant la mise au point) n'est pas modélisée. La profondeur de champ est supposée symétrique ; elle ne l'est qu'approximativement vers m ≈ P.
+
 ## Validation (phase 2)
 `ReferenceValidationTest` compare la formule du moteur au modèle exact de lentille mince (distance hyperfocale), calculé indépendamment : écart relatif < 0,5 % sur 126 combinaisons (N de f/2,8 à f/22, m de 0,1 à 2, trois cercles de confusion, f = 100 mm), avec des valeurs de référence figées dans les tests. L'écart observé est d'environ 0,2 % au maximum, et il croît pour les grandes valeurs de N·c/(m·f) (faible grossissement, petite ouverture). Les valeurs ci-dessus valident le modèle de calcul, pas le comportement d'un objectif réel : seule une séquence de test sur le matériel peut le faire.
 

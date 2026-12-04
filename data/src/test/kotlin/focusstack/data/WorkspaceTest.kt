@@ -139,3 +139,83 @@ class WorkspaceTest {
         assertFailsWith<DataFormatException> { WorkspaceCodec.decode(WorkspaceCodec.encode(bad)) }
     }
 }
+
+class BrandAndBracketingTest {
+    private fun cal(id: String = "k1", setting: Int = 3, system: String = DefaultBracketing.CANON_ID) = CalibrationDto(
+        id, system, "Canon EOS R7", "Canon RF100mm F2.8 L Macro IS USM", 4.0, 1.0, setting, 0.17, "mesure personnelle",
+    )
+
+    @Test fun canonPresetsCarryTheirBrand() {
+        val lib = DefaultLibrary.create()
+        assertTrue(lib.sensors.all { it.brand == "Canon" } && lib.lenses.all { it.brand == "Canon" })
+    }
+
+    @Test fun oldFilesWithoutBrandAreMigrated() {
+        val old = Workspace(library = ProfileLibrary(
+            sensors = listOf(SensorDto("preset-canon-eos-r7", "Canon EOS R7", 22.3, 14.8, 6960, 4640, 0.019)),
+            lenses = listOf(LensDto("mine", "Mon objectif", 50.0, 1.8)),
+        ))
+        val text = WorkspaceCodec.encode(old).replace("\"brand\": \"\"", "\"brand\": \"\"")
+        val decoded = WorkspaceCodec.decode(text)
+        assertEquals("Canon", decoded.library.sensors.single().brand)
+        assertEquals("", decoded.library.lenses.single().brand)
+    }
+
+    @Test fun fileWithoutBracketingKeysStillLoads() {
+        val minimal = """{"formatVersion":1,"library":{"sensors":[],"lenses":[]},"projects":[]}"""
+        val ws = WorkspaceCodec.decode(minimal)
+        assertTrue(ws.bracketingSystems.any { it.id == DefaultBracketing.CANON_ID })
+        assertTrue(ws.calibrations.isEmpty())
+    }
+
+    @Test fun defaultCanonSystemShipsWithoutAnyCalibration() {
+        val ws = Workspace()
+        assertEquals(1, ws.bracketingSystems.size)
+        assertEquals(1, ws.bracketingSystems.single().minSetting)
+        assertEquals(10, ws.bracketingSystems.single().maxSetting)
+        assertTrue(ws.calibrations.isEmpty())
+    }
+
+    @Test fun calibrationCrudAndValidation() {
+        var ws = Workspace().upsertCalibration(cal())
+        assertEquals(1, ws.calibrations.size)
+        ws = ws.upsertCalibration(cal(setting = 4))
+        assertEquals(1, ws.calibrations.size)
+        assertEquals(4, ws.calibrations.single().setting)
+        assertFailsWith<IllegalArgumentException> { ws.upsertCalibration(cal(id = "k2", setting = 11)) }
+        assertFailsWith<NoSuchElementException> { ws.upsertCalibration(cal(id = "k3", system = "inconnu")) }
+        assertFailsWith<IllegalArgumentException> { ws.upsertCalibration(cal(id = "k4").copy(source = " ")) }
+        assertFailsWith<IllegalArgumentException> { ws.upsertCalibration(cal(id = "k5").copy(reliability = "FANTAISIE")) }
+        assertFailsWith<IllegalArgumentException> { ws.upsertCalibration(cal(id = "k6").copy(measuredStepMm = 0.0)) }
+        assertEquals(0, ws.removeCalibration("k1").calibrations.size)
+    }
+
+    @Test fun systemWithCalibrationsCannotBeRemoved() {
+        val ws = Workspace().upsertCalibration(cal())
+        assertFailsWith<IllegalStateException> { ws.removeSystem(DefaultBracketing.CANON_ID) }
+        assertEquals(0, ws.removeCalibration("k1").removeSystem(DefaultBracketing.CANON_ID).bracketingSystems.size)
+    }
+
+    @Test fun systemsAndCalibrationsRoundTripThroughJson() {
+        val ws = Workspace()
+            .upsertSystem(BracketingSystemDto("sys2", "Nikon", "Nikon décalage de mise au point", 1, 10))
+            .upsertCalibration(cal())
+        assertEquals(ws, WorkspaceCodec.decode(WorkspaceCodec.encode(ws)))
+        assertFailsWith<IllegalArgumentException> { ws.upsertSystem(BracketingSystemDto("sys3", "X", "canon focus bracketing")) }
+    }
+
+    @Test fun inconsistentCalibrationFileIsRejected() {
+        val bad = Workspace(calibrations = listOf(cal(system = "inconnu")))
+        assertFailsWith<DataFormatException> { WorkspaceCodec.decode(WorkspaceCodec.encode(bad)) }
+    }
+
+    @Test fun cocOverrideOnlyAppliesInAdvancedMode() {
+        val lib = DefaultLibrary.create()
+        val p = ProjectDto(
+            "p", "p", DefaultLibrary.R7_ID, DefaultLibrary.RF100_ID, 5.6, 1.0, 5.0, 0.3,
+            advancedMode = false, cocOverrideMm = 0.025,
+        )
+        assertEquals(0.019, p.toStackInput(lib).sensor.circleOfConfusionMm)
+        assertEquals(0.025, p.copy(advancedMode = true).toStackInput(lib).sensor.circleOfConfusionMm)
+    }
+}

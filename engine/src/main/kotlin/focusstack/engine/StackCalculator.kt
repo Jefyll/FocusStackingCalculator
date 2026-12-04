@@ -118,6 +118,7 @@ object StackCalculator {
         }
         if (budget < pitch) warnings += "Le flou toléré est inférieur à un pixel : critère irréaliste pour ce capteur."
         if (ratio > 2.0) warnings += "Disque d'Airy supérieur à 2 pixels : la diffraction limite la netteté au niveau du pixel."
+        if (nEff < 4.0) warnings += "Ouverture effective inférieure à f/4 (N_eff ≈ ${kotlin.math.round(nEff * 10) / 10}) : les formules paraxiales (lentille mince) sont moins fiables à très grande ouverture numérique ; validez avec une séquence test."
 
         fun failed(status: StackStatus, msg: String) = StackResult(
             input, status, nEff, airy, conventional, budget, usable, coverage,

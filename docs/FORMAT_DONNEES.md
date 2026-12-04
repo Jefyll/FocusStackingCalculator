@@ -21,3 +21,11 @@ Fichier JSON UTF-8, unité d'import/export et de sauvegarde. Réutilisable tel q
 Règles : longueurs en mm, chevauchement en fraction (0,3 = 30 %), le grossissement est propre à chaque projet.
 Les clés inconnues sont ignorées (compatibilité ascendante). Un fichier de version supérieure à celle de l'application est refusé.
 Les références (`sensorId`, `lensId`) doivent exister ; sinon le fichier est rejeté. Les évolutions du format incrémentent `formatVersion`.
+
+## Ajouts rétrocompatibles (format 1)
+- `sensors[].brand` et `lenses[].brand` : marque (vide = « Autres ») ; sert au regroupement dans les listes. Les profils Canon prédéfinis d'un ancien fichier reçoivent « Canon » à l'ouverture.
+- `projects[].cocOverrideMm` : cercle de confusion personnalisé (mode avancé).
+- `bracketingSystems[]` : `{id, brand, name, minSetting, maxSetting, notes}`.
+- `calibrations[]` : `{id, systemId, cameraName, lensName, aperture, magnification, setting, measuredStepMm, source, reliability, notes}` avec `reliability` ∈ `MANUFACTURER`, `PUBLISHED_STUDY`, `USER_MEASURED`, `UNVERIFIED`.
+
+Les clés absentes prennent leur valeur par défaut : un fichier plus ancien reste lisible.

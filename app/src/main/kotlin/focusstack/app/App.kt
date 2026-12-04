@@ -3,7 +3,6 @@ package focusstack.app
 import androidx.compose.foundation.LocalScrollbarStyle
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -39,8 +40,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import focusstack.data.BracketingSystemDto
 import focusstack.data.ProfileLibrary
 import focusstack.data.Workspace
+import focusstack.engine.BracketingPlanner
+import focusstack.engine.CoverageRisk
+import focusstack.engine.RiskLevel
 import focusstack.engine.StackResult
 import focusstack.engine.StackStatus
 
@@ -70,16 +75,20 @@ fun App() {
     // Si un profil sélectionné a été supprimé, on retombe sur le premier disponible.
     val sensorId = if (library.sensors.any { it.id == fields.sensorId }) fields.sensorId else library.sensors.firstOrNull()?.id ?: ""
     val lensId = if (library.lenses.any { it.id == fields.lensId }) fields.lensId else library.lenses.firstOrNull()?.id ?: ""
+    val systemId = if (workspace.bracketingSystems.any { it.id == fields.systemId }) fields.systemId else ""
     // L'ouverture est toujours une valeur existante sur l'objectif choisi.
     val choices = apertureChoices(library.lenses.firstOrNull { it.id == lensId })
-    val effective = fields.copy(sensorId = sensorId, lensId = lensId, aperture = snapAperture(fields.aperture, choices))
+    val effective = fields.copy(
+        sensorId = sensorId, lensId = lensId, systemId = systemId,
+        aperture = snapAperture(fields.aperture, choices),
+    )
     val computation = remember(effective, library) { FormParser.compute(effective, library) }
 
     AppTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Row(Modifier.fillMaxSize()) {
                 ConfigPanel(
-                    library, effective, { fields = it },
+                    library, workspace.bracketingSystems, effective, { fields = it },
                     onManageProfiles = { screen = Screen.PROFILES },
                     modifier = Modifier.width(340.dp).fillMaxHeight(),
                 )
@@ -98,7 +107,7 @@ fun App() {
                             )
                             Screen.CALCULATOR -> when (computation) {
                                 is Computation.Invalid -> MessageCard(computation.message, error = true)
-                                is Computation.Success -> ResultsView(computation.result)
+                                is Computation.Success -> ResultsView(computation.result, workspace, effective)
                             }
                         }
                     }
@@ -114,7 +123,7 @@ fun App() {
 }
 
 @Composable
-private fun ResultsView(r: StackResult) {
+private fun ResultsView(r: StackResult, ws: Workspace, f: FormFields) {
     if (r.status != StackStatus.OK) {
         MessageCard(explain(r), error = true)
         return
@@ -131,14 +140,31 @@ private fun ResultsView(r: StackResult) {
         r.estimatedSeconds?.let { MetricCard("Durée estimée", formatSeconds(it), "${r.numberOfShots} prises", Modifier.weight(1f)) }
     }
 
+    var scenarioPct by remember { mutableStateOf(20.0) }
+    val scenario = CoverageRisk.scenario(r, scenarioPct)
     Panel("Séquence de mise au point") {
-        SequenceChart(r)
+        SequenceChart(r, detailed = f.advanced, gaps = if (f.advanced) scenario.gaps else emptyList())
+        if (f.advanced) ScenarioPicker(scenarioPct) { scenarioPct = it }
         Spacer(Modifier.height(8.dp))
         Text(explain(r), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Panel("Progression des prises") { ProgressChart(r) }
+    RiskPanel(r)
+    if (f.systemId.isNotEmpty()) BracketingPanel(r, ws, f)
     Panel("Tableau des prises") {
         Box(Modifier.height(320.dp)) { ShotTable(r.shots) }
+    }
+    Panel("Paramètres et hypothèses du calcul") {
+        parameterLines(r).forEach { (label, value) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.6f))
+                Text(value, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        assumptionNotes(r).forEach {
+            Text("• $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 3.dp))
+        }
     }
     if (r.warnings.isNotEmpty()) {
         Panel("Avertissements") {
@@ -146,6 +172,62 @@ private fun ResultsView(r: StackResult) {
         }
     }
     Text(StackResult.DISCLAIMER, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun ScenarioPicker(selected: Double, onSelect: (Double) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Simuler une profondeur de champ réelle inférieure de :", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        listOf(0.0, 10.0, 20.0, 30.0).forEach { p ->
+            if (p == selected) {
+                Button(onClick = { onSelect(p) }) { Text("${fmt(p, 0)} %") }
+            } else {
+                OutlinedButton(onClick = { onSelect(p) }) { Text("${fmt(p, 0)} %") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RiskPanel(r: StackResult) {
+    val tol = CoverageRisk.toleratedDofErrorPct(r)
+    val (label, color) = when (CoverageRisk.level(r)) {
+        RiskLevel.LOW -> "Risque faible" to MaterialTheme.colorScheme.primary
+        RiskLevel.MODERATE -> "Risque modéré" to MaterialTheme.colorScheme.tertiary
+        RiskLevel.HIGH -> "Risque élevé" to MaterialTheme.colorScheme.error
+    }
+    Panel("Risque de zones non couvertes") {
+        Text(label, fontWeight = FontWeight.Bold, color = color)
+        Text(
+            "Le sujet reste entièrement couvert tant que la profondeur de champ réelle n'est pas inférieure de plus de ${fmt(tol, 1)} % à la valeur calculée.",
+            fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(6.dp))
+        listOf(10.0, 20.0, 30.0).forEach { e ->
+            val s = CoverageRisk.scenario(r, e)
+            val text = if (s.gaps.isEmpty()) "aucune zone non couverte"
+            else "${fmt(s.uncoveredMm, 3)} mm non couverts (${fmt(s.coveredPct, 1)} % du sujet couvert)"
+            Text("Profondeur de champ réelle −${fmt(e, 0)} % : $text", fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Niveaux indicatifs (seuils heuristiques : élevé sous 10 %, modéré sous 20 % de tolérance). La profondeur de champ réelle dépend de l'objectif et du critère de netteté : validez par une séquence test.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun BracketingPanel(r: StackResult, ws: Workspace, f: FormFields) {
+    val system = ws.bracketingSystems.firstOrNull { it.id == f.systemId } ?: return
+    val camera = ws.library.sensors.firstOrNull { it.id == f.sensorId }?.name ?: ""
+    val lens = ws.library.lenses.firstOrNull { it.id == f.lensId }?.name ?: ""
+    val plan = BracketingPlanner.plan(r, system.toEngine(), ws.calibrations.map { it.toEngine() }, camera, lens)
+    Panel("Focus bracketing : ${system.name}") {
+        describePlan(plan, system.toEngine()).forEach {
+            Text(it, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
+        }
+    }
 }
 
 @Composable
@@ -210,6 +292,7 @@ internal fun MessageCard(text: String, error: Boolean) {
 @Composable
 private fun ConfigPanel(
     library: ProfileLibrary,
+    systems: List<BracketingSystemDto>,
     fields: FormFields,
     onChange: (FormFields) -> Unit,
     onManageProfiles: () -> Unit,
@@ -228,14 +311,14 @@ private fun ConfigPanel(
             val sensor = library.sensors.firstOrNull { it.id == fields.sensorId }
             val lens = library.lenses.firstOrNull { it.id == fields.lensId }
 
-            Dropdown("Appareil photo", library.sensors, sensor, { it.name }) { onChange(fields.copy(sensorId = it.id)) }
+            GroupedDropdown("Appareil photo", library.sensors, { it.brand }, sensor, { it.name }) { onChange(fields.copy(sensorId = it.id)) }
             sensor?.let {
                 Text(
                     "Pixel ${fmt(it.toEngine().pixelPitchMm * 1000, 2)} µm · cercle de confusion ${fmt(it.circleOfConfusionMm, 3)} mm",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Dropdown("Objectif", library.lenses, lens, { it.name }) { onChange(fields.copy(lensId = it.id)) }
+            GroupedDropdown("Objectif", library.lenses, { it.brand }, lens, { it.name }) { onChange(fields.copy(lensId = it.id)) }
             lens?.let {
                 Text(
                     "f = ${fmt(it.focalLengthMm, 0)} mm · f/${fmt(it.maxAperture, 1)} à f/${fmt(it.minAperture, 0)}" +
@@ -244,7 +327,7 @@ private fun ConfigPanel(
                 )
             }
             OutlinedButton(onClick = onManageProfiles, modifier = Modifier.fillMaxWidth()) {
-                Text("Gérer les appareils et objectifs")
+                Text("Gérer les profils et calibrations")
             }
 
             val choices = apertureChoices(lens)
@@ -260,11 +343,21 @@ private fun ConfigPanel(
             NumberField("Chevauchement souhaité (%)", fields.overlapPct) { onChange(fields.copy(overlapPct = it)) }
             NumberField("Marge de sécurité (mm, de chaque côté)", fields.marginMm) { onChange(fields.copy(marginMm = it)) }
 
+            val noSystem: BracketingSystemDto? = null
+            Dropdown(
+                "Système de focus bracketing",
+                listOf(noSystem) + systems,
+                systems.firstOrNull { it.id == fields.systemId },
+                { it?.name ?: "Aucun (calcul théorique seul)" },
+                placeholder = "Aucun (calcul théorique seul)",
+            ) { onChange(fields.copy(systemId = it?.id ?: "")) }
+
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Switch(checked = fields.advanced, onCheckedChange = { onChange(fields.copy(advanced = it)) })
                 Text("Mode avancé")
             }
             if (fields.advanced) {
+                NumberField("Cercle de confusion personnalisé (mm, optionnel)", fields.cocOverride) { onChange(fields.copy(cocOverride = it)) }
                 NumberField("Longueur d'onde (nm)", fields.wavelengthNm) { onChange(fields.copy(wavelengthNm = it)) }
                 NumberField("Rigueur du flou (1 = cercle de confusion)", fields.blurFactor) { onChange(fields.copy(blurFactor = it)) }
                 NumberField("Temps par prise (s, optionnel)", fields.secondsPerShot) { onChange(fields.copy(secondsPerShot = it)) }
@@ -297,7 +390,40 @@ internal fun NumberField(
 }
 
 @Composable
-private fun <T> Dropdown(label: String, items: List<T>, selected: T?, text: (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> Dropdown(
+    label: String,
+    items: List<T>,
+    selected: T?,
+    text: (T) -> String,
+    placeholder: String = "—",
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box {
+            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(selected?.let(text) ?: placeholder, maxLines = 1)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                items.forEach { item ->
+                    DropdownMenuItem(text = { Text(text(item)) }, onClick = { onSelect(item); open = false })
+                }
+            }
+        }
+    }
+}
+
+/** Liste déroulante regroupée par marque (marques en ordre alphabétique, « Autres » en dernier). */
+@Composable
+internal fun <T> GroupedDropdown(
+    label: String,
+    items: List<T>,
+    brand: (T) -> String,
+    selected: T?,
+    text: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Column {
         Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -306,8 +432,20 @@ private fun <T> Dropdown(label: String, items: List<T>, selected: T?, text: (T) 
                 Text(selected?.let(text) ?: "—", maxLines = 1)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                items.forEach { item ->
-                    DropdownMenuItem(text = { Text(text(item)) }, onClick = { onSelect(item); open = false })
+                groupByBrand(items, brand).forEach { (groupName, list) ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                groupName.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        onClick = {},
+                        enabled = false,
+                    )
+                    list.forEach { item ->
+                        DropdownMenuItem(text = { Text("   " + text(item)) }, onClick = { onSelect(item); open = false })
+                    }
                 }
             }
         }

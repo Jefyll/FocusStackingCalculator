@@ -18,6 +18,10 @@ data class FormFields(
     val wavelengthNm: String = "550",
     val blurFactor: String = "1",
     val secondsPerShot: String = "",
+    /** Cercle de confusion personnalisé (mm), mode avancé uniquement ; vide = celui de l'appareil. */
+    val cocOverride: String = "",
+    /** Système de focus bracketing choisi (vide = calcul théorique seul). */
+    val systemId: String = "",
 )
 
 sealed interface Computation {
@@ -47,6 +51,7 @@ object FormParser {
             wavelengthNm = if (f.advanced) need("Longueur d'onde", f.wavelengthNm) else 550.0,
             blurBudgetFactor = if (f.advanced) need("Rigueur du flou", f.blurFactor) else 1.0,
             secondsPerShot = if (f.advanced && f.secondsPerShot.isNotBlank()) need("Temps par prise", f.secondsPerShot) else null,
+            cocOverrideMm = if (f.advanced && f.cocOverride.isNotBlank()) need("Cercle de confusion", f.cocOverride) else null,
         )
         Computation.Success(StackCalculator.compute(project.toStackInput(library)))
     } catch (e: FieldError) {
