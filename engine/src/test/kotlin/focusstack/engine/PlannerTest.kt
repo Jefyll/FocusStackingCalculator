@@ -38,4 +38,16 @@ class PlannerTest {
         assertEquals(2.8, list.first())
         assertEquals(32.0, list.last())
     }
+
+    @Test fun aperturesIncludeLensOwnLimitsAndOnlyThose() {
+        val fast = LensProfile("50 f/1.2", 50.0, 1.2, 16.0)
+        val list = standardAperturesFor(fast)
+        assertEquals(1.2, list.first())
+        assertEquals(16.0, list.last())
+        assertTrue(list.none { it < 1.2 || it > 16.0 })
+        val odd = standardAperturesFor(LensProfile("odd", 50.0, 2.95, 22.0))
+        assertEquals(2.95, odd.first())
+        assertEquals(odd.sorted(), odd)
+        assertEquals(odd.distinct(), odd)
+    }
 }

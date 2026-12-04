@@ -1,13 +1,15 @@
 package focusstack.engine
 
-/** Ouvertures nominales par tiers de diaphragme. */
+/** Ouvertures nominales par tiers de diaphragme (f/1 à f/45). */
 val STANDARD_APERTURES: List<Double> = listOf(
-    1.4, 1.6, 1.8, 2.0, 2.2, 2.5, 2.8, 3.2, 3.5, 4.0, 4.5, 5.0, 5.6, 6.3, 7.1,
-    8.0, 9.0, 10.0, 11.0, 13.0, 14.0, 16.0, 18.0, 20.0, 22.0, 25.0, 29.0, 32.0,
+    1.0, 1.1, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.5, 2.8, 3.2, 3.5, 4.0, 4.5, 5.0, 5.6, 6.3, 7.1,
+    8.0, 9.0, 10.0, 11.0, 13.0, 14.0, 16.0, 18.0, 20.0, 22.0, 25.0, 29.0, 32.0, 36.0, 40.0, 45.0,
 )
 
+/** Ouvertures réellement disponibles sur l'objectif : valeurs standard dans sa plage, plus ses ouvertures maximale et minimale. */
 fun standardAperturesFor(lens: LensProfile): List<Double> =
-    STANDARD_APERTURES.filter { it >= lens.maxAperture - 1e-9 && it <= lens.minAperture + 1e-9 }
+    (STANDARD_APERTURES.filter { it >= lens.maxAperture - 1e-9 && it <= lens.minAperture + 1e-9 } +
+        lens.maxAperture + lens.minAperture).distinct().sorted()
 
 /** Variante à comparer : seuls l'ouverture et le chevauchement changent. */
 data class Variant(val label: String, val aperture: Double, val overlap: Double)

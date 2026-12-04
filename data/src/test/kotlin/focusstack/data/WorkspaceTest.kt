@@ -29,13 +29,45 @@ class WorkspaceTest {
 
     @Test fun profileCrud() {
         var ws = Workspace()
+        val n = ws.library.sensors.size
         ws = ws.upsertSensor(SensorDto("s2", "Plein format", 36.0, 24.0, 6000, 4000, 0.030))
-        assertEquals(2, ws.library.sensors.size)
+        assertEquals(n + 1, ws.library.sensors.size)
         ws = ws.upsertSensor(SensorDto("s2", "Plein format 24 MP", 36.0, 24.0, 6000, 4000, 0.029))
-        assertEquals(2, ws.library.sensors.size)
+        assertEquals(n + 1, ws.library.sensors.size)
         assertEquals("Plein format 24 MP", ws.library.sensors.first { it.id == "s2" }.name)
         ws = ws.removeSensor("s2")
-        assertEquals(1, ws.library.sensors.size)
+        assertEquals(n, ws.library.sensors.size)
+    }
+
+    @Test fun canonPresetsAreValidAndUnique() {
+        val lib = DefaultLibrary.create()
+        assertTrue(lib.sensors.size >= 10 && lib.lenses.size >= 8)
+        lib.sensors.forEach { it.toEngine() }
+        lib.lenses.forEach { it.toEngine() }
+        assertEquals(lib.sensors.size, lib.sensors.map { it.id }.toSet().size)
+        assertEquals(lib.sensors.size, lib.sensors.map { it.name.lowercase() }.toSet().size)
+        assertEquals(lib.lenses.size, lib.lenses.map { it.id }.toSet().size)
+        assertEquals(lib.lenses.size, lib.lenses.map { it.name.lowercase() }.toSet().size)
+        WorkspaceCodec.decode(WorkspaceCodec.encode(Workspace()))
+    }
+
+    @Test fun fullFrameAndApscUseExpectedCircleOfConfusion() {
+        val lib = DefaultLibrary.create()
+        lib.sensors.forEach {
+            val expected = if (it.widthMm > 30) 0.030 else 0.019
+            assertEquals(expected, it.circleOfConfusionMm, "${it.name}")
+        }
+    }
+
+    @Test fun addMissingRestoresDeletedPresetsWithoutTouchingUserData() {
+        var ws = Workspace()
+        ws = ws.upsertSensor(SensorDto("mine", "Mon boîtier", 36.0, 24.0, 6000, 4000, 0.03))
+        ws = ws.removeSensor("preset-canon-eos-r1").removeLens(DefaultLibrary.RF100_ID)
+        val restored = DefaultLibrary.addMissing(ws.library)
+        assertTrue(restored.sensors.any { it.id == "preset-canon-eos-r1" })
+        assertTrue(restored.lenses.any { it.id == DefaultLibrary.RF100_ID })
+        assertTrue(restored.sensors.any { it.id == "mine" })
+        assertEquals(restored, DefaultLibrary.addMissing(restored))
     }
 
     @Test fun invalidOrDuplicateProfilesAreRejected() {

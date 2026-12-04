@@ -68,10 +68,11 @@ fun App() {
     }
     val library = workspace.library
     // Si un profil sélectionné a été supprimé, on retombe sur le premier disponible.
-    val effective = fields.copy(
-        sensorId = if (library.sensors.any { it.id == fields.sensorId }) fields.sensorId else library.sensors.firstOrNull()?.id ?: "",
-        lensId = if (library.lenses.any { it.id == fields.lensId }) fields.lensId else library.lenses.firstOrNull()?.id ?: "",
-    )
+    val sensorId = if (library.sensors.any { it.id == fields.sensorId }) fields.sensorId else library.sensors.firstOrNull()?.id ?: ""
+    val lensId = if (library.lenses.any { it.id == fields.lensId }) fields.lensId else library.lenses.firstOrNull()?.id ?: ""
+    // L'ouverture est toujours une valeur existante sur l'objectif choisi.
+    val choices = apertureChoices(library.lenses.firstOrNull { it.id == lensId })
+    val effective = fields.copy(sensorId = sensorId, lensId = lensId, aperture = snapAperture(fields.aperture, choices))
     val computation = remember(effective, library) { FormParser.compute(effective, library) }
 
     AppTheme {
@@ -246,7 +247,14 @@ private fun ConfigPanel(
                 Text("Gérer les appareils et objectifs")
             }
 
-            NumberField("Ouverture (f/)", fields.aperture) { onChange(fields.copy(aperture = it)) }
+            val choices = apertureChoices(lens)
+            val ap = FormParser.parseNumber(fields.aperture)
+            Dropdown(
+                "Ouverture (valeurs disponibles sur l'objectif)",
+                choices,
+                choices.firstOrNull { ap != null && kotlin.math.abs(it - ap) < 1e-9 },
+                { "f/${plain(it, 1)}" },
+            ) { onChange(fields.copy(aperture = plain(it, 1))) }
             NumberField("Grossissement (×)", fields.magnification) { onChange(fields.copy(magnification = it)) }
             NumberField("Profondeur totale du sujet (mm)", fields.depthMm) { onChange(fields.copy(depthMm = it)) }
             NumberField("Chevauchement souhaité (%)", fields.overlapPct) { onChange(fields.copy(overlapPct = it)) }
