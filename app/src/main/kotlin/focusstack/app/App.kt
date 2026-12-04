@@ -191,7 +191,7 @@ private fun ScenarioPicker(selected: Double, onSelect: (Double) -> Unit) {
 @Composable
 private fun RiskPanel(r: StackResult) {
     val tol = CoverageRisk.toleratedDofErrorPct(r)
-    val (label, color) = when (CoverageRisk.level(r)) {
+    val (label, color) = when (CoverageRisk.level(r, tol)) {
         RiskLevel.LOW -> "Risque faible" to MaterialTheme.colorScheme.primary
         RiskLevel.MODERATE -> "Risque modéré" to MaterialTheme.colorScheme.tertiary
         RiskLevel.HIGH -> "Risque élevé" to MaterialTheme.colorScheme.error

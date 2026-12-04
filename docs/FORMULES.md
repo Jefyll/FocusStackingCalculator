@@ -34,8 +34,8 @@ Premier centre `z₁ = −M + DOF_use/2`, centres suivants `z_i = z₁ + (i−1)
 ## Risque de zones non couvertes
 La couverture mathématique garantie suppose que la profondeur de champ réelle égale celle du calcul. Pour mesurer la sensibilité à une erreur, on simule une profondeur de champ réelle `a = DOF_use · (1 − e)` et on cherche les parties du SUJET `[0 ; D]` situées hors de toutes les zones `[z_i ± a/2]`.
 
-- Plusieurs images : la couverture reste continue tant que `e ≤ min(recouvrement effectif ; 2·M / DOF_use)` (le premier terme concerne les recouvrements, le second les extrémités, que la marge `M` absorbe).
-- Une seule image : `e ≤ 1 − D / DOF_use`.
+- Tolérance : plus grande erreur `e` pour laquelle tout le sujet reste couvert. Elle est calculée par dichotomie sur la simulation (la couverture ne peut que diminuer quand `e` augmente), donc elle est exacte et cohérente avec le graphique.
+- Conditions suffisantes en forme fermée : plusieurs images, `e ≤ min(recouvrement effectif ; 2·M / DOF_use)` ; une image, `e ≤ 1 − D / DOF_use`. La tolérance exacte est toujours au moins égale à ces valeurs (elle les dépasse quand le sujet est bien moins profond que les marges, car un trou peut alors apparaître dans la marge, hors du sujet).
 - Niveau indicatif (seuils heuristiques, non issus de la physique) : élevé sous 10 % de tolérance, modéré sous 20 %.
 
 ## Limites aux forts grossissements

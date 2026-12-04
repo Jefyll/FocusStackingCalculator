@@ -53,27 +53,32 @@ object CoverageRisk {
     }
 
     /**
-     * Plus grande erreur (en %) sur la profondeur de champ réelle pour laquelle le sujet reste entièrement couvert.
-     * Plusieurs images : min(recouvrement effectif ; 2 × marge / profondeur de champ). Une seule image : 1 − sujet / profondeur de champ.
+     * Plus grande erreur (en %) sur la profondeur de champ réelle pour laquelle le SUJET reste entièrement couvert.
+     * Déterminée par dichotomie sur la simulation [scenario] (la couverture ne peut que diminuer quand l'erreur augmente),
+     * donc exacte et cohérente avec le graphique, y compris quand le sujet est bien moins profond que les marges.
+     * Formules fermées (conditions suffisantes) : plusieurs images, min(recouvrement effectif ; 2·marge / DOF) ;
+     * une image, 1 − sujet / DOF.
      */
     fun toleratedDofErrorPct(r: StackResult): Double {
         if (r.shots.isEmpty()) return 0.0
-        val u = r.usableDofMm
-        val frac = if (r.numberOfShots == 1) {
-            1.0 - r.input.subjectDepthMm / u
-        } else {
-            min(r.effectiveOverlap, 2.0 * r.input.safetyMarginMm / u)
+        if (scenario(r, 0.0).gaps.isNotEmpty()) return 0.0
+        val top = 100.0 - 1e-9
+        if (scenario(r, top).gaps.isEmpty()) return 100.0
+        var lo = 0.0
+        var hi = top
+        repeat(50) {
+            val mid = (lo + hi) / 2.0
+            if (scenario(r, mid).gaps.isEmpty()) lo = mid else hi = mid
         }
-        return 100.0 * frac.coerceIn(0.0, 1.0)
+        return lo
     }
 
     /** Niveau indicatif (seuils heuristiques) : élevé sous 10 % de tolérance, modéré sous 20 %. */
-    fun level(r: StackResult): RiskLevel {
+    fun level(r: StackResult, tolerancePct: Double = toleratedDofErrorPct(r)): RiskLevel {
         if (r.shots.isEmpty()) return RiskLevel.HIGH
-        val tol = toleratedDofErrorPct(r)
         return when {
-            tol < 10.0 -> RiskLevel.HIGH
-            tol < 20.0 -> RiskLevel.MODERATE
+            tolerancePct < 10.0 -> RiskLevel.HIGH
+            tolerancePct < 20.0 -> RiskLevel.MODERATE
             else -> RiskLevel.LOW
         }
     }

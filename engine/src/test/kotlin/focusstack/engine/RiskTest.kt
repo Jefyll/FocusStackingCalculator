@@ -83,11 +83,29 @@ class RiskTest {
         val r = compute(8.0, 0.2, 0.5, 0.3, 0.0)
         assertEquals(1, r.numberOfShots)
         val tol = CoverageRisk.toleratedDofErrorPct(r)
-        assertTrue(abs(tol - 100.0 * (1.0 - 0.5 / r.usableDofMm)) < 1e-9)
+        assertTrue(abs(tol - 100.0 * (1.0 - 0.5 / r.usableDofMm)) < 1e-4, "obtenu $tol")
     }
 
     @Test fun veryOpenEffectiveApertureIsFlagged() {
         val r = compute(2.8, 0.2, 5.0, 0.3, 0.0)
         assertTrue(r.warnings.any { it.contains("paraxiales") })
+    }
+
+    @Test fun toleranceIsAtLeastTheClosedFormBound() {
+        for (r in grid) {
+            val closed = if (r.numberOfShots == 1) 1.0 - r.input.subjectDepthMm / r.usableDofMm
+            else minOf(r.effectiveOverlap, 2.0 * r.input.safetyMarginMm / r.usableDofMm)
+            assertTrue(CoverageRisk.toleratedDofErrorPct(r) >= 100.0 * closed.coerceIn(0.0, 1.0) - 1e-4)
+        }
+    }
+
+    @Test fun shallowSubjectInsideWideMarginsToleratesMore() {
+        val r = compute(4.0, 0.5, 0.3, 0.1, 1.0)
+        assertTrue(r.numberOfShots > 1)
+        val closed = 100.0 * minOf(r.effectiveOverlap, 2.0 * 1.0 / r.usableDofMm)
+        val exact = CoverageRisk.toleratedDofErrorPct(r)
+        assertTrue(exact > closed + 1.0, "exact=$exact closed=$closed")
+        assertTrue(CoverageRisk.scenario(r, exact - 0.01).gaps.isEmpty())
+        assertTrue(CoverageRisk.scenario(r, exact + 0.5).gaps.isNotEmpty())
     }
 }
