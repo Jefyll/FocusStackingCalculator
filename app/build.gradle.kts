@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "focusstack"
-version = "0.3.0"
+version = "0.4.0"
 
 kotlin { jvmToolchain(17) }
 
@@ -24,7 +24,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "FocusStackingCalculator"
-            packageVersion = "1.0.0"
+            packageVersion = "1.1.0"
             modules("java.instrument", "jdk.unsupported")
         }
     }

@@ -73,8 +73,39 @@ class AppLogicTest {
     @Test fun explanationMentionsShotCount() {
         val c = FormParser.compute(base, library) as Computation.Success
         assertTrue(explain(c.result).contains("${c.result.numberOfShots} prises"))
-        val limited = FormParser.compute(base.copy(aperture = "32", magnification = "2"), library) as Computation.Success
-        assertEquals(StackStatus.DIFFRACTION_LIMITED, limited.result.status)
-        assertTrue(explain(limited.result).contains("Ouvrez le diaphragme"))
+        // f/32 à 2× : la diffraction domine, mais le calcul aboutit (plus de « aucune prise »).
+        val closed = FormParser.compute(base.copy(aperture = "32", magnification = "2"), library) as Computation.Success
+        assertEquals(StackStatus.OK, closed.result.status)
+        assertTrue(explain(closed.result).contains("diffraction"))
+    }
+
+    @Test fun macroProcedureGivesConcreteRailMoves() {
+        val c = FormParser.compute(base.copy(railStepMm = "0,01"), library) as Computation.Success
+        val steps = procedureMacro(c.result)
+        assertTrue(steps.any { it.contains("Point de départ") })
+        assertTrue(steps.any { it.contains("${c.result.numberOfShots} prises") && it.contains("pas du rail") })
+    }
+
+    @Test fun fieldWidthReplacesMagnification() {
+        // Champ de 44,6 mm sur un capteur de 22,3 mm -> 0,5×.
+        val c = FormParser.compute(base.copy(fieldWidthMm = "44,6", magnification = "9"), library) as Computation.Success
+        assertEquals(0.5, c.result.input.magnification, 1e-9)
+    }
+
+    @Test fun distanceModeForProductAndLandscape() {
+        val product = FormParser.compute(base.copy(mode = ShootingMode.DISTANCE, nearM = "0,6", farM = "0,9"), library)
+        assertTrue(product is Computation.DistanceSuccess && product.result.numberOfShots >= 1)
+        val landscape = FormParser.compute(base.copy(mode = ShootingMode.DISTANCE, nearM = "3", toInfinity = true, aperture = "8"), library)
+        assertTrue(landscape is Computation.DistanceSuccess)
+        assertTrue(landscape.result.shots.last().sharpFarMm.isInfinite())
+        assertTrue(procedureDistance(landscape.result).any { it.contains("⦵") })
+        val tooClose = FormParser.compute(base.copy(mode = ShootingMode.DISTANCE, nearM = "0,2"), library)
+        assertTrue(tooClose is Computation.Invalid)
+    }
+
+    @Test fun distancesAreReadable() {
+        assertEquals("0,612 m", fmtDistance(612.0))
+        assertEquals("3,50 m", fmtDistance(3500.0))
+        assertEquals("∞", fmtDistance(Double.POSITIVE_INFINITY))
     }
 }

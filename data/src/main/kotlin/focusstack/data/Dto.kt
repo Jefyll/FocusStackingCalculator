@@ -2,6 +2,7 @@ package focusstack.data
 
 import focusstack.engine.LensProfile
 import focusstack.engine.SensorProfile
+import focusstack.engine.SharpnessCriterion
 import focusstack.engine.StackInput
 import kotlinx.serialization.Serializable
 
@@ -57,6 +58,12 @@ data class ProjectDto(
     val wavelengthNm: Double = 550.0,
     val blurBudgetFactor: Double = 1.0,
     val secondsPerShot: Double? = null,
+    /** Critère de netteté : "PIXEL" (défaut) ou "PRINT". Champ optionnel ajouté sans changer formatVersion. */
+    val criterion: String = "PIXEL",
+    /** Nombre de pixels de flou toléré (critère PIXEL). */
+    val pixelCriterion: Double = 2.0,
+    /** Plus petit pas du rail (mm) ; null = rail continu. */
+    val railStepMm: Double? = null,
 ) {
     /** @throws NoSuchElementException si un profil référencé n'existe pas, IllegalArgumentException si une valeur est invalide. */
     fun toStackInput(library: ProfileLibrary): StackInput {
@@ -75,6 +82,10 @@ data class ProjectDto(
             wavelengthNm = if (advancedMode) wavelengthNm else 550.0,
             blurBudgetFactor = if (advancedMode) blurBudgetFactor else 1.0,
             secondsPerShot = if (advancedMode) secondsPerShot else null,
+            criterion = runCatching { SharpnessCriterion.valueOf(criterion) }
+                .getOrElse { throw IllegalArgumentException("Critère de netteté inconnu : $criterion") },
+            pixelCriterion = pixelCriterion,
+            railStepMm = railStepMm,
         )
     }
 }

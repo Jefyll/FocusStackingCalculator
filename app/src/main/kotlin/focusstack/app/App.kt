@@ -23,6 +23,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import focusstack.data.ProfileLibrary
 import focusstack.data.Workspace
+import focusstack.engine.DistanceResult
 import focusstack.engine.StackResult
 import focusstack.engine.StackStatus
 
@@ -90,6 +92,7 @@ fun App() {
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         saveError?.let { MessageCard("Sauvegarde des profils impossible : $it", error = true) }
+                        WorkspaceStore.loadWarning?.let { MessageCard(it, error = true) }
                         when (screen) {
                             Screen.PROFILES -> ProfilesScreen(
                                 workspace,
@@ -99,6 +102,7 @@ fun App() {
                             Screen.CALCULATOR -> when (computation) {
                                 is Computation.Invalid -> MessageCard(computation.message, error = true)
                                 is Computation.Success -> ResultsView(computation.result)
+                                is Computation.DistanceSuccess -> DistanceResultsView(computation.result)
                             }
                         }
                     }
@@ -120,17 +124,23 @@ private fun ResultsView(r: StackResult) {
         return
     }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-        HeroCard(r, Modifier.weight(1.3f))
+        HeroCard(r.numberOfShots, Modifier.weight(1.3f))
         MetricCard("Pas recommandé", "${fmt(r.effectiveStepMm, 3)} mm", "pas maximal ${fmt(r.requestedStepMm, 3)} mm", Modifier.weight(1f))
-        MetricCard("Profondeur de champ exploitable", "${fmt(r.usableDofMm, 3)} mm", "conventionnelle ${fmt(r.conventionalDofMm, 3)} mm", Modifier.weight(1f))
+        MetricCard("Profondeur de champ exploitable", "${fmt(r.usableDofMm, 3)} mm", "flou toléré ${fmt(r.usableBlurMm * 1000, 1)} µm" + (if (r.diffractionDominated) " (diffraction)" else ""), Modifier.weight(1f))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
         MetricCard("Chevauchement effectif", "${fmt(r.effectiveOverlap * 100, 1)} %", "demandé ${fmt(r.input.overlap * 100, 0)} %", Modifier.weight(1f))
         MetricCard("Distance à couvrir", "${fmt(r.totalCoverageMm, 2)} mm", "course ${fmt(r.totalTravelMm, 3)} mm", Modifier.weight(1f))
-        MetricCard("Diffraction (Airy)", "${fmt(r.airyDiskMm * 1000, 1)} µm", "${fmt(r.diffractionToPixelRatio, 1)} px · résolution conservée ${fmt(r.retainedResolutionPct, 0)} %", Modifier.weight(1f))
+        MetricCard(
+            "Ouverture conseillée",
+            r.recommendedMaxAperture?.let { "≤ f/${plain(it, 1)}" } ?: "—",
+            "Airy ${fmt(r.airyDiskMm * 1000, 1)} µm (${fmt(r.diffractionToPixelRatio, 1)} px)",
+            Modifier.weight(1f),
+        )
         r.estimatedSeconds?.let { MetricCard("Durée estimée", formatSeconds(it), "${r.numberOfShots} prises", Modifier.weight(1f)) }
     }
 
+    ProcedurePanel(procedureMacro(r))
     Panel("Séquence de mise au point") {
         SequenceChart(r)
         Spacer(Modifier.height(8.dp))
@@ -149,6 +159,50 @@ private fun ResultsView(r: StackResult) {
 }
 
 @Composable
+private fun DistanceResultsView(r: DistanceResult) {
+    if (r.status != StackStatus.OK) {
+        MessageCard(explainDistance(r), error = true)
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+        HeroCard(r.numberOfShots, Modifier.weight(1.3f))
+        MetricCard("Première mise au point", fmtDistance(r.shots.first().focusDistanceMm), "dernière ${fmtDistance(r.shots.last().focusDistanceMm)}", Modifier.weight(1f))
+        MetricCard("Hyperfocale", fmtDistance(r.hyperfocalMm), "à f/${plain(r.input.aperture, 1)}", Modifier.weight(1f))
+        MetricCard(
+            "Ouverture conseillée",
+            r.recommendedMaxAperture?.let { "≤ f/${plain(it, 1)}" } ?: "—",
+            "résolution conservée ${fmt(r.retainedResolutionPct, 0)} %",
+            Modifier.weight(1f),
+        )
+        r.estimatedSeconds?.let { MetricCard("Durée estimée", formatSeconds(it), "${r.numberOfShots} prises", Modifier.weight(1f)) }
+    }
+    ProcedurePanel(procedureDistance(r))
+    Panel("Distances de mise au point (depuis le capteur ⦵)") {
+        Text(explainDistance(r), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+        Box(Modifier.height(320.dp)) { DistanceTable(r.shots) }
+    }
+    if (r.warnings.isNotEmpty()) {
+        Panel("Avertissements") {
+            r.warnings.forEach { Text("• $it", fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(bottom = 4.dp)) }
+        }
+    }
+    Text(StackResult.DISCLAIMER, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun ProcedurePanel(steps: List<String>) {
+    if (steps.isEmpty()) return
+    Panel("Mode d'emploi") {
+        steps.forEachIndexed { i, s ->
+            Row(Modifier.padding(bottom = 8.dp)) {
+                Text("${i + 1}.", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(24.dp))
+                Text(s, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun Panel(title: String, content: @Composable () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
@@ -163,7 +217,7 @@ internal fun Panel(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun HeroCard(r: StackResult, modifier: Modifier) {
+private fun HeroCard(shots: Int, modifier: Modifier) {
     Card(
         modifier,
         shape = RoundedCornerShape(14.dp),
@@ -171,7 +225,7 @@ private fun HeroCard(r: StackResult, modifier: Modifier) {
     ) {
         Column(Modifier.padding(18.dp)) {
             Text("Nombre de photographies", fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimary)
-            Text("${r.numberOfShots}", fontSize = 56.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+            Text("$shots", fontSize = 56.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
             Text("estimation théorique", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimary)
         }
     }
@@ -225,6 +279,16 @@ private fun ConfigPanel(
             Text("Calculateur de séquence", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
 
+            Text("Type de prise de vue", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                ModeButton("Macro (rail)", fields.mode == ShootingMode.MACRO, Modifier.weight(1f)) {
+                    onChange(fields.copy(mode = ShootingMode.MACRO))
+                }
+                ModeButton("Produit / paysage", fields.mode == ShootingMode.DISTANCE, Modifier.weight(1f)) {
+                    onChange(fields.copy(mode = ShootingMode.DISTANCE))
+                }
+            }
+
             val sensor = library.sensors.firstOrNull { it.id == fields.sensorId }
             val lens = library.lenses.firstOrNull { it.id == fields.lensId }
 
@@ -255,16 +319,42 @@ private fun ConfigPanel(
                 choices.firstOrNull { ap != null && kotlin.math.abs(it - ap) < 1e-9 },
                 { "f/${plain(it, 1)}" },
             ) { onChange(fields.copy(aperture = plain(it, 1))) }
-            NumberField("Grossissement (×)", fields.magnification) { onChange(fields.copy(magnification = it)) }
-            NumberField("Profondeur totale du sujet (mm)", fields.depthMm) { onChange(fields.copy(depthMm = it)) }
+            if (fields.mode == ShootingMode.MACRO) {
+                NumberField("Grossissement (×)", fields.magnification) { onChange(fields.copy(magnification = it)) }
+                NumberField("… ou largeur du champ photographié (mm)", fields.fieldWidthMm) { onChange(fields.copy(fieldWidthMm = it)) }
+                val derived = if (fields.fieldWidthMm.isNotBlank()) FormParser.magnification(fields, library) else null
+                Hint(
+                    derived?.let { "→ grossissement ${fmt(it, 2)}× (remplace la valeur ci-dessus)" }
+                        ?: "Lisez le rapport sur l'échelle de l'objectif, ou photographiez une règle : grossissement = largeur du capteur ÷ largeur visible.",
+                )
+                NumberField("Profondeur totale du sujet (mm)", fields.depthMm) { onChange(fields.copy(depthMm = it)) }
+                NumberField("Marge de sécurité (mm, de chaque côté)", fields.marginMm) { onChange(fields.copy(marginMm = it)) }
+                NumberField("Pas minimal du rail (mm, optionnel)", fields.railStepMm) { onChange(fields.copy(railStepMm = it)) }
+            } else {
+                NumberField("Point net le plus proche (m)", fields.nearM) { onChange(fields.copy(nearM = it)) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Switch(checked = fields.toInfinity, onCheckedChange = { onChange(fields.copy(toInfinity = it)) })
+                    Text("Jusqu'à l'infini (paysage)")
+                }
+                if (!fields.toInfinity) {
+                    NumberField("Point net le plus éloigné (m)", fields.farM) { onChange(fields.copy(farM = it)) }
+                }
+                Hint("Distances mesurées depuis le repère ⦵ gravé sur le boîtier (plan du capteur), pas depuis l'objectif.")
+            }
             NumberField("Chevauchement souhaité (%)", fields.overlapPct) { onChange(fields.copy(overlapPct = it)) }
-            NumberField("Marge de sécurité (mm, de chaque côté)", fields.marginMm) { onChange(fields.copy(marginMm = it)) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Switch(checked = !fields.printCriterion, onCheckedChange = { onChange(fields.copy(printCriterion = !it)) })
+                Text(if (fields.printCriterion) "Netteté « tirage » (moins exigeante)" else "Netteté au pixel (recommandé)")
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Switch(checked = fields.advanced, onCheckedChange = { onChange(fields.copy(advanced = it)) })
                 Text("Mode avancé")
             }
             if (fields.advanced) {
+                if (!fields.printCriterion) {
+                    NumberField("Flou toléré (pixels)", fields.pixelCriterion) { onChange(fields.copy(pixelCriterion = it)) }
+                }
                 NumberField("Longueur d'onde (nm)", fields.wavelengthNm) { onChange(fields.copy(wavelengthNm = it)) }
                 NumberField("Rigueur du flou (1 = cercle de confusion)", fields.blurFactor) { onChange(fields.copy(blurFactor = it)) }
                 NumberField("Temps par prise (s, optionnel)", fields.secondsPerShot) { onChange(fields.copy(secondsPerShot = it)) }
@@ -277,6 +367,18 @@ private fun ConfigPanel(
         )
     }
 }
+
+@Composable
+private fun ModeButton(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    if (selected) {
+        Button(onClick = onClick, modifier = modifier) { Text(label, maxLines = 1, fontSize = 13.sp) }
+    } else {
+        OutlinedButton(onClick = onClick, modifier = modifier) { Text(label, maxLines = 1, fontSize = 13.sp) }
+    }
+}
+
+@Composable
+private fun Hint(text: String) = Text(text, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 internal fun NumberField(

@@ -14,10 +14,15 @@ Fichier JSON UTF-8, unité d'import/export et de sauvegarde. Réutilisable tel q
   "projects": [{"id": "...", "name": "...", "sensorId": "...", "lensId": "...",
                 "aperture": 5.6, "magnification": 1.0, "subjectDepthMm": 5.0,
                 "overlap": 0.3, "safetyMarginMm": 0.0, "advancedMode": false,
-                "wavelengthNm": 550.0, "blurBudgetFactor": 1.0, "secondsPerShot": null}]
+                "wavelengthNm": 550.0, "blurBudgetFactor": 1.0, "secondsPerShot": null,
+                "criterion": "PIXEL", "pixelCriterion": 2.0, "railStepMm": null}]
 }
 ```
 
 Règles : longueurs en mm, chevauchement en fraction (0,3 = 30 %), le grossissement est propre à chaque projet.
 Les clés inconnues sont ignorées (compatibilité ascendante). Un fichier de version supérieure à celle de l'application est refusé.
 Les références (`sensorId`, `lensId`) doivent exister ; sinon le fichier est rejeté. Les évolutions du format incrémentent `formatVersion`.
+
+Champs optionnels ajoutés en v0.4 sans changer `formatVersion` (valeurs par défaut si absents, ignorés par les anciennes versions) :
+`criterion` (`"PIXEL"` ou `"PRINT"`), `pixelCriterion` (flou toléré en pixels), `railStepMm` (plus petit pas du rail, `null` = continu).
+Les projets du mode produit / paysage (distances) ne sont pas encore enregistrables.

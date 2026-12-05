@@ -100,6 +100,17 @@ class WorkspaceTest {
         assertEquals(3.0, adv.secondsPerShot)
     }
 
+    @Test fun criterionAndRailStepAreStoredAndValidated() {
+        val lib = DefaultLibrary.create()
+        val p = project().copy(criterion = "PRINT", railStepMm = 0.005)
+        val input = p.toStackInput(lib)
+        assertEquals(focusstack.engine.SharpnessCriterion.PRINT, input.criterion)
+        assertEquals(0.005, input.railStepMm)
+        val ws = Workspace().upsertProject(p)
+        assertEquals(ws, WorkspaceCodec.decode(WorkspaceCodec.encode(ws)))
+        assertFailsWith<IllegalArgumentException> { project().copy(criterion = "FLOU").toStackInput(lib) }
+    }
+
     @Test fun projectComputesThroughEngine() {
         val lib = DefaultLibrary.create()
         val r = StackCalculator.compute(project().toStackInput(lib))
