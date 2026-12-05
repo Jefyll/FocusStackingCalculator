@@ -13,15 +13,26 @@ object WorkspaceStore {
 
     val location: String get() = path.toString()
 
-    /** Charge le fichier ; s'il est illisible, il est conservé en .bak et les profils par défaut sont utilisés. */
+    /** Message à afficher si le fichier n'a pas pu être relu au démarrage (null sinon). */
+    var loadWarning: String? = null
+        private set
+
+    /**
+     * Charge le fichier. S'il est illisible, il est mis de côté sous un nom horodaté (jamais écrasé),
+     * les profils par défaut sont utilisés et [loadWarning] indique où retrouver l'ancien fichier.
+     */
     fun load(): Workspace {
+        loadWarning = null
         if (!Files.exists(path)) return Workspace()
         return try {
             WorkspaceCodec.read(path)
         } catch (e: Exception) {
-            try {
-                Files.move(path, path.resolveSibling("workspace.json.bak"), StandardCopyOption.REPLACE_EXISTING)
+            val backup = path.resolveSibling("workspace-illisible-${System.currentTimeMillis()}.json")
+            loadWarning = try {
+                Files.move(path, backup, StandardCopyOption.REPLACE_EXISTING)
+                "Vos profils n'ont pas pu être relus (${e.message}). L'ancien fichier est conservé : $backup. Profils par défaut chargés."
             } catch (_: Exception) {
+                "Vos profils n'ont pas pu être relus (${e.message}) ni mis de côté : $path. Profils par défaut chargés."
             }
             Workspace()
         }

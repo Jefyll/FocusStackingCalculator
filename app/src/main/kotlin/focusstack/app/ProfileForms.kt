@@ -1,10 +1,7 @@
 package focusstack.app
 
-import focusstack.data.BracketingSystemDto
-import focusstack.data.CalibrationDto
 import focusstack.data.LensDto
 import focusstack.data.SensorDto
-import focusstack.engine.Reliability
 import java.util.UUID
 import kotlin.math.hypot
 
@@ -14,7 +11,7 @@ private fun number(label: String, text: String): Double =
 private fun integer(label: String, text: String): Int =
     text.trim().toIntOrNull() ?: throw IllegalArgumentException("« $label » : un nombre entier est attendu.")
 
-private fun newId(prefix: String = "u") = "$prefix-" + UUID.randomUUID()
+private fun newId() = "u-" + UUID.randomUUID()
 
 /** Formats de capteur courants, pour pré-remplir les dimensions (les pixels restent à saisir). */
 data class SensorFormat(val label: String, val widthMm: Double, val heightMm: Double)
@@ -29,7 +26,6 @@ val SENSOR_FORMATS = listOf(
 
 data class SensorForm(
     val id: String? = null,
-    val brand: String = "",
     val name: String = "",
     val widthMm: String = "",
     val heightMm: String = "",
@@ -48,7 +44,6 @@ data class SensorForm(
             widthPx = integer("Pixels en largeur", widthPx),
             heightPx = integer("Pixels en hauteur", heightPx),
             circleOfConfusionMm = number("Cercle de confusion", coc),
-            brand = brand.trim(),
         )
     }
 
@@ -62,7 +57,7 @@ data class SensorForm(
 
     companion object {
         fun from(s: SensorDto) = SensorForm(
-            id = s.id, brand = s.brand, name = s.name,
+            id = s.id, name = s.name,
             widthMm = plain(s.widthMm), heightMm = plain(s.heightMm),
             widthPx = s.widthPx.toString(), heightPx = s.heightPx.toString(),
             coc = plain(s.circleOfConfusionMm),
@@ -72,7 +67,6 @@ data class SensorForm(
 
 data class LensForm(
     val id: String? = null,
-    val brand: String = "",
     val name: String = "",
     val focalMm: String = "",
     val maxAperture: String = "",
@@ -90,93 +84,16 @@ data class LensForm(
             minAperture = number("Ouverture minimale", minAperture),
             maxMagnification = if (maxMagnification.isBlank()) null else number("Grossissement maximal", maxMagnification),
             pupilRatio = number("Grandissement pupillaire", pupilRatio),
-            brand = brand.trim(),
         )
     }
 
     companion object {
         fun from(l: LensDto) = LensForm(
-            id = l.id, brand = l.brand, name = l.name,
+            id = l.id, name = l.name,
             focalMm = plain(l.focalLengthMm), maxAperture = plain(l.maxAperture),
             minAperture = plain(l.minAperture),
             maxMagnification = l.maxMagnification?.let { plain(it) } ?: "",
             pupilRatio = plain(l.pupilRatio),
-        )
-    }
-}
-
-data class BracketingSystemForm(
-    val id: String? = null,
-    val brand: String = "",
-    val name: String = "",
-    val minSetting: String = "1",
-    val maxSetting: String = "10",
-    val notes: String = "",
-) {
-    fun toDto(): BracketingSystemDto {
-        require(name.isNotBlank()) { "Le nom du système est vide." }
-        return BracketingSystemDto(
-            id = id ?: newId("u-sys"),
-            brand = brand.trim(),
-            name = name.trim(),
-            minSetting = integer("Réglage minimal", minSetting),
-            maxSetting = integer("Réglage maximal", maxSetting),
-            notes = notes.trim(),
-        )
-    }
-
-    companion object {
-        fun from(s: BracketingSystemDto) = BracketingSystemForm(
-            s.id, s.brand, s.name, s.minSetting.toString(), s.maxSetting.toString(), s.notes,
-        )
-    }
-}
-
-fun reliabilityLabel(name: String): String = when (name) {
-    Reliability.MANUFACTURER.name -> "Données du constructeur"
-    Reliability.PUBLISHED_STUDY.name -> "Étude publiée"
-    Reliability.USER_MEASURED.name -> "Mesure personnelle"
-    Reliability.UNVERIFIED.name -> "Non vérifiée"
-    else -> name
-}
-
-data class CalibrationForm(
-    val id: String? = null,
-    val systemId: String = "",
-    val camera: String = "",
-    val lens: String = "",
-    val aperture: String = "",
-    val magnification: String = "",
-    val setting: String = "",
-    val stepMm: String = "",
-    val source: String = "",
-    val reliability: String = Reliability.USER_MEASURED.name,
-    val notes: String = "",
-) {
-    fun toDto(): CalibrationDto {
-        require(systemId.isNotBlank()) { "Choisissez un système de focus bracketing." }
-        require(camera.isNotBlank()) { "Choisissez un appareil." }
-        require(lens.isNotBlank()) { "Choisissez un objectif." }
-        require(source.isNotBlank()) { "La source de la mesure est obligatoire (mesure personnelle, étude, constructeur…)." }
-        return CalibrationDto(
-            id = id ?: newId("u-cal"),
-            systemId = systemId,
-            cameraName = camera,
-            lensName = lens,
-            aperture = number("Ouverture", aperture),
-            magnification = number("Grossissement", magnification),
-            setting = integer("Réglage", setting),
-            measuredStepMm = number("Déplacement mesuré", stepMm),
-            source = source.trim(),
-            reliability = reliability,
-            notes = notes.trim(),
-        )
-    }
-
-    companion object {
-        fun from(c: CalibrationDto) = CalibrationForm(
-            c.id, c.systemId, c.cameraName, c.lensName, plain(c.aperture, 1), plain(c.magnification, 3),
-            c.setting.toString(), plain(c.measuredStepMm, 4), c.source, c.reliability, c.notes,
         )
     }
 }

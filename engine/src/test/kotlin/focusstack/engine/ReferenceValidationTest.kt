@@ -50,10 +50,11 @@ class ReferenceValidationTest {
         assertTrue(abs(d - 0.0150304) < 1e-9)
     }
 
+    /** Le cercle de confusion n'intervient qu'avec le critère « tirage » (le critère pixel dépend du pas de pixel). */
     @Test fun reducingSensorCocIncreasesShotCount() {
         val lens = Presets.canonRf100Macro
         fun shots(c: Double) = StackCalculator.compute(
-            StackInput(SensorProfile("x", 22.3, 14.8, 6960, 4640, c), lens, 4.0, 1.0, 10.0, 0.3),
+            StackInput(SensorProfile("x", 22.3, 14.8, 6960, 4640, c), lens, 4.0, 1.0, 10.0, 0.3, criterion = SharpnessCriterion.PRINT),
         ).numberOfShots
         assertTrue(shots(0.015) > shots(0.030))
     }

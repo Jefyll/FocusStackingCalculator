@@ -13,8 +13,6 @@ data class Workspace(
     val formatVersion: Int = DataFormat.VERSION,
     val library: ProfileLibrary = DefaultLibrary.create(),
     val projects: List<ProjectDto> = emptyList(),
-    val bracketingSystems: List<BracketingSystemDto> = DefaultBracketing.systems(),
-    val calibrations: List<CalibrationDto> = emptyList(),
 ) {
     fun upsertSensor(sensor: SensorDto) = copy(library = library.upsertSensor(sensor))
     fun upsertLens(lens: LensDto) = copy(library = library.upsertLens(lens))
@@ -40,51 +38,10 @@ data class Workspace(
 
     fun removeProject(id: String) = copy(projects = projects.filterNot { it.id == id })
 
-    /** Ajoute ou remplace un système de focus bracketing. */
-    fun upsertSystem(system: BracketingSystemDto): Workspace {
-        system.toEngine()
-        require(bracketingSystems.filter { it.id != system.id }.none { it.name.equals(system.name.trim(), ignoreCase = true) }) {
-            "Un système nommé « ${system.name} » existe déjà"
-        }
-        val exists = bracketingSystems.any { it.id == system.id }
-        return copy(bracketingSystems = if (exists) bracketingSystems.map { if (it.id == system.id) system else it } else bracketingSystems + system)
-    }
-
-    /** @throws IllegalStateException si des calibrations dépendent encore de ce système. */
-    fun removeSystem(id: String): Workspace {
-        check(calibrations.none { it.systemId == id }) { "Ce système est utilisé par des calibrations : supprimez-les d'abord" }
-        return copy(bracketingSystems = bracketingSystems.filterNot { it.id == id })
-    }
-
-    /** Ajoute ou remplace une calibration (système existant, réglage dans la plage du système, source obligatoire). */
-    fun upsertCalibration(c: CalibrationDto): Workspace {
-        checkCalibration(c)
-        val exists = calibrations.any { it.id == c.id }
-        return copy(calibrations = if (exists) calibrations.map { if (it.id == c.id) c else it } else calibrations + c)
-    }
-
-    fun removeCalibration(id: String) = copy(calibrations = calibrations.filterNot { it.id == id })
-
-    private fun checkCalibration(c: CalibrationDto) {
-        c.toEngine()
-        val system = bracketingSystems.firstOrNull { it.id == c.systemId }
-            ?: throw NoSuchElementException("Système de focus bracketing introuvable : ${c.systemId}")
-        require(c.setting in system.minSetting..system.maxSetting) {
-            "Réglage ${c.setting} hors de la plage du système (${system.minSetting} à ${system.maxSetting})"
-        }
-    }
-
-    /** Adapte un fichier plus ancien (marques absentes) sans rien perdre. */
-    fun migrated(): Workspace = copy(library = DefaultLibrary.migrate(library))
-
     internal fun validate() {
         library.validate()
         require(projects.map { it.id }.toSet().size == projects.size) { "Identifiants de projets en double" }
         projects.forEach { it.toStackInput(library) }
-        require(bracketingSystems.map { it.id }.toSet().size == bracketingSystems.size) { "Identifiants de systèmes en double" }
-        bracketingSystems.forEach { it.toEngine() }
-        require(calibrations.map { it.id }.toSet().size == calibrations.size) { "Identifiants de calibrations en double" }
-        calibrations.forEach { checkCalibration(it) }
     }
 }
 
@@ -114,7 +71,7 @@ object WorkspaceCodec {
         } catch (e: RuntimeException) {
             throw DataFormatException("Données incohérentes : ${e.message}", e)
         }
-        return workspace.migrated()
+        return workspace
     }
 
     /** Écriture atomique : fichier temporaire puis renommage. */

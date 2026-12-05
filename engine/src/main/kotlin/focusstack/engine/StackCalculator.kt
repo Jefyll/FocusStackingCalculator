@@ -1,8 +1,8 @@
 package focusstack.engine
 
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.sqrt
 
 /** Paramètres d'une séquence. Longueurs en mm, chevauchement en fraction (0.30 = 30 %). */
 data class StackInput(
@@ -15,9 +15,15 @@ data class StackInput(
     /** Marge de sécurité ajoutée avant ET après le sujet. */
     val safetyMarginMm: Double = 0.0,
     val wavelengthNm: Double = 550.0,
-    /** Flou total toléré = cercle de confusion × ce facteur (1.0 par défaut ; < 1 = plus strict). */
+    /** Multiplicateur du critère de netteté (1.0 par défaut ; < 1 = plus strict). */
     val blurBudgetFactor: Double = 1.0,
     val secondsPerShot: Double? = null,
+    /** Critère de netteté : au pixel (défaut, recommandé pour le stacking) ou tirage classique. */
+    val criterion: SharpnessCriterion = SharpnessCriterion.PIXEL,
+    /** Nombre de pixels de flou toléré pour le critère [SharpnessCriterion.PIXEL]. */
+    val pixelCriterion: Double = Optics.DEFAULT_PIXEL_CRITERION,
+    /** Plus petit déplacement possible du rail (mm), ex. 0,005 pour un rail motorisé. Null = continu (rail manuel). */
+    val railStepMm: Double? = null,
 ) {
     init {
         require(aperture > 0) { "Ouverture invalide" }
@@ -28,6 +34,8 @@ data class StackInput(
         require(wavelengthNm > 0) { "Longueur d'onde invalide" }
         require(blurBudgetFactor > 0) { "Facteur de flou invalide" }
         require(secondsPerShot == null || secondsPerShot >= 0) { "Temps par prise invalide" }
+        require(pixelCriterion > 0) { "Critère en pixels invalide" }
+        require(railStepMm == null || railStepMm > 0) { "Pas du rail invalide" }
     }
 
     companion object {
@@ -37,8 +45,8 @@ data class StackInput(
 
 enum class StackStatus {
     OK,
-    /** La diffraction dépasse à elle seule le flou toléré : aucune profondeur exploitable. */
-    DIFFRACTION_LIMITED,
+    /** Le plus petit pas du rail dépasse le pas maximal permis par le chevauchement demandé. */
+    RAIL_TOO_COARSE,
     /** Nombre de prises supérieur à [StackCalculator.MAX_SHOTS]. */
     TOO_MANY_SHOTS,
 }
@@ -66,7 +74,12 @@ data class StackResult(
     val effectiveAperture: Double,
     val airyDiskMm: Double,
     val conventionalDofMm: Double,
+    /** Flou toléré par le critère choisi (mm). */
     val blurBudgetMm: Double,
+    /** Flou équivalent de diffraction 2·λ·N_eff (mm). */
+    val diffractionBlurMm: Double,
+    /** Flou de défocalisation réellement retenu = max(critère, diffraction) (mm). */
+    val usableBlurMm: Double,
     val usableDofMm: Double,
     val totalCoverageMm: Double,
     val requestedStepMm: Double,
@@ -80,7 +93,17 @@ data class StackResult(
     val estimatedSeconds: Double?,
     val shots: List<ShotRow>,
     val warnings: List<String>,
+    /** Ouverture nominale la plus fermée conseillée pour ce grossissement (null si aucune). */
+    val recommendedMaxAperture: Double? = null,
+    /** Nombre de pas du rail entre deux prises (si [StackInput.railStepMm] est renseigné). */
+    val railStepsPerMove: Int? = null,
 ) {
+    /** La diffraction, et non le critère choisi, fixe la profondeur de champ (image plus douce). */
+    val diffractionDominated: Boolean get() = diffractionBlurMm > blurBudgetMm
+
+    /** Décalage du 1er plan de mise au point par rapport à l'avant du sujet (mm, positif = vers l'arrière du sujet). */
+    val firstFocusOffsetMm: Double get() = shots.firstOrNull()?.focusPositionMm ?: 0.0
+
     val disclaimer: String get() = DISCLAIMER
 
     companion object {
@@ -100,15 +123,19 @@ object StackCalculator {
         val warnings = mutableListOf<String>()
 
         val nEff = Optics.effectiveAperture(input.aperture, input.magnification, lens.pupilRatio)
-        val airy = Optics.airyDiskDiameterMm(nEff, input.wavelengthNm * 1e-6)
+        val lambdaMm = input.wavelengthNm * 1e-6
+        val airy = Optics.airyDiskDiameterMm(nEff, lambdaMm)
         val conventional = Optics.conventionalDofMm(nEff, sensor.circleOfConfusionMm, input.magnification)
-        val budget = sensor.circleOfConfusionMm * input.blurBudgetFactor
-        val usable = Optics.usableDofMm(nEff, budget, airy, input.magnification)
+        val budget = Optics.criterionBlurMm(sensor, input.criterion, input.pixelCriterion, input.blurBudgetFactor)
+        val diffBlur = Optics.diffractionBlurMm(nEff, lambdaMm)
+        val usableBlur = Optics.usableBlurMm(budget, diffBlur)
+        val usable = Optics.usableDofMm(nEff, usableBlur, input.magnification)
 
         val pitch = sensor.pixelPitchMm
         val ratio = airy / pitch
-        val retained = 100.0 * pitch / sqrt(pitch * pitch + airy * airy)
+        val retained = Optics.retainedResolutionPct(pitch, airy)
         val coverage = input.subjectDepthMm + 2 * input.safetyMarginMm
+        val recommended = Optics.recommendedMaxAperture(sensor, lens, input.magnification, lambdaMm)
 
         if (input.aperture < lens.maxAperture - EPS || input.aperture > lens.minAperture + EPS) {
             warnings += "Ouverture f/${input.aperture} hors de la plage de l'objectif (f/${lens.maxAperture} à f/${lens.minAperture})."
@@ -116,24 +143,21 @@ object StackCalculator {
         lens.maxMagnification?.let {
             if (input.magnification > it + EPS) warnings += "Grossissement ${input.magnification}× supérieur au maximum déclaré de l'objectif (${it}×)."
         }
+        if (input.magnification < 0.1) {
+            warnings += "Grossissement faible (< 0,1×) : utilisez plutôt le mode « Produit / paysage » (distances), plus juste à cette échelle."
+        }
         if (budget < pitch) warnings += "Le flou toléré est inférieur à un pixel : critère irréaliste pour ce capteur."
-        if (ratio > 2.0) warnings += "Disque d'Airy supérieur à 2 pixels : la diffraction limite la netteté au niveau du pixel."
-        if (nEff < 4.0) warnings += "Ouverture effective inférieure à f/4 (N_eff ≈ ${kotlin.math.round(nEff * 10) / 10}) : les formules paraxiales (lentille mince) sont moins fiables à très grande ouverture numérique ; validez avec une séquence test."
+        if (recommended != null && input.aperture > recommended + EPS) {
+            warnings += "Au-delà de f/$recommended à ce grossissement, la diffraction adoucit nettement l'image : moins de prises, mais détails plus mous."
+        }
 
         fun failed(status: StackStatus, msg: String) = StackResult(
-            input, status, nEff, airy, conventional, budget, usable, coverage,
+            input, status, nEff, airy, conventional, budget, diffBlur, usableBlur, usable, coverage,
             requestedStepMm = 0.0, effectiveStepMm = 0.0, effectiveOverlap = 0.0,
             numberOfShots = 0, totalTravelMm = 0.0, diffractionToPixelRatio = ratio,
             retainedResolutionPct = retained, estimatedSeconds = null,
-            shots = emptyList(), warnings = warnings + msg,
+            shots = emptyList(), warnings = warnings + msg, recommendedMaxAperture = recommended,
         )
-
-        if (usable <= 0.0) {
-            return failed(
-                StackStatus.DIFFRACTION_LIMITED,
-                "Diffraction trop élevée pour le flou toléré : ouvrez le diaphragme ou réduisez le grossissement.",
-            )
-        }
 
         val requestedStep = usable * (1.0 - input.overlap)
         val n: Int
@@ -149,9 +173,29 @@ object StackCalculator {
             if (rawShots > MAX_SHOTS) {
                 return failed(StackStatus.TOO_MANY_SHOTS, "Plus de $MAX_SHOTS prises nécessaires : paramètres irréalistes.")
             }
-            n = rawShots.toInt()
-            // Pas réel réparti uniformément : le dernier plan atteint exactement la fin de la zone à couvrir.
-            effStep = (coverage - usable) / (n - 1)
+            val q = input.railStepMm
+            if (q == null) {
+                n = rawShots.toInt()
+                // Pas réel réparti uniformément : le dernier plan atteint exactement la fin de la zone à couvrir.
+                effStep = (coverage - usable) / (n - 1)
+            } else {
+                // Rail à pas fixe : le pas doit être un multiple entier de q, sans dépasser le pas recommandé.
+                val maxMultiples = floor(requestedStep / q + EPS)
+                if (maxMultiples < 1.0) {
+                    return failed(
+                        StackStatus.RAIL_TOO_COARSE,
+                        "Le pas minimal du rail (${q} mm) dépasse le pas maximal permis (${"%.4f".format(requestedStep)} mm) : " +
+                            "fermez le diaphragme, baissez le chevauchement ou utilisez un rail plus fin.",
+                    )
+                }
+                val nq = ceil((coverage - usable) / (maxMultiples * q) - EPS) + 1.0
+                if (nq > MAX_SHOTS) {
+                    return failed(StackStatus.TOO_MANY_SHOTS, "Plus de $MAX_SHOTS prises nécessaires : paramètres irréalistes.")
+                }
+                n = nq.toInt()
+                // Plus petit multiple de q qui couvre la zone avec ces n prises (dépassement final < q).
+                effStep = ceil((coverage - usable) / (n - 1) / q - EPS) * q
+            }
             firstCenter = -input.safetyMarginMm + usable / 2.0
         }
 
@@ -159,7 +203,7 @@ object StackCalculator {
         val shots = (0 until n).map { i ->
             val z = firstCenter + i * effStep
             val covStart = if (i == 0) -input.safetyMarginMm else z - effStep / 2.0
-            val covEnd = if (i == n - 1) input.subjectDepthMm + input.safetyMarginMm else z + effStep / 2.0
+            val covEnd = if (i == n - 1) maxOf(input.subjectDepthMm + input.safetyMarginMm, z - effStep / 2.0) else z + effStep / 2.0
             val ovMm = if (i == 0) null else usable - effStep
             ShotRow(
                 index = i + 1,
@@ -181,7 +225,8 @@ object StackCalculator {
         return StackResult(
             input = input, status = StackStatus.OK,
             effectiveAperture = nEff, airyDiskMm = airy,
-            conventionalDofMm = conventional, blurBudgetMm = budget, usableDofMm = usable,
+            conventionalDofMm = conventional, blurBudgetMm = budget,
+            diffractionBlurMm = diffBlur, usableBlurMm = usableBlur, usableDofMm = usable,
             totalCoverageMm = coverage,
             requestedStepMm = requestedStep, effectiveStepMm = effStep,
             effectiveOverlap = effOverlap, numberOfShots = n,
@@ -189,6 +234,8 @@ object StackCalculator {
             diffractionToPixelRatio = ratio, retainedResolutionPct = retained,
             estimatedSeconds = input.secondsPerShot?.let { it * n },
             shots = shots, warnings = warnings,
+            recommendedMaxAperture = recommended,
+            railStepsPerMove = input.railStepMm?.let { q -> if (n == 1) 0 else Math.round(effStep / q).toInt() },
         )
     }
 }

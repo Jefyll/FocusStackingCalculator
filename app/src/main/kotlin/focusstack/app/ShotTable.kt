@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import focusstack.engine.DistanceShot
 import focusstack.engine.ShotRow
 
 private val weights = listOf(0.6f, 1.1f, 1.2f, 2.0f, 2.0f, 1.6f)
@@ -51,6 +52,29 @@ fun ShotTable(shots: List<ShotRow>, modifier: Modifier = Modifier) {
                     s.overlapWithPreviousMm?.let { "${fmt(it, 3)} mm (${fmt(s.overlapWithPreviousPct ?: 0.0, 1)} %)" } ?: "—",
                     weights[5],
                 )
+            }
+        }
+    }
+}
+
+private val distanceWeights = listOf(0.6f, 1.4f, 2.4f)
+private val distanceHeaders = listOf("N°", "Mise au point", "Zone nette (de → à)")
+
+/** Tableau du mode produit / paysage : distances mesurées depuis le plan du capteur. */
+@Composable
+fun DistanceTable(shots: List<DistanceShot>, modifier: Modifier = Modifier) {
+    LazyColumn(modifier.fillMaxSize()) {
+        item {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
+                distanceHeaders.forEachIndexed { i, h -> Cell(h, distanceWeights[i], bold = true) }
+            }
+        }
+        itemsIndexed(shots) { i, s ->
+            val bg = if (i % 2 == 0) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background
+            Row(Modifier.fillMaxWidth().background(bg)) {
+                Cell("${s.index}", distanceWeights[0])
+                Cell(fmtDistance(s.focusDistanceMm), distanceWeights[1], bold = true)
+                Cell("${fmtDistance(s.sharpNearMm)} → ${fmtDistance(s.sharpFarMm)}", distanceWeights[2])
             }
         }
     }

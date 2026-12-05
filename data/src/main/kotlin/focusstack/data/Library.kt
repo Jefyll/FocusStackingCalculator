@@ -2,37 +2,21 @@ package focusstack.data
 
 import kotlinx.serialization.Serializable
 
-object DefaultBracketing {
-    const val CANON_ID = "preset-canon-focus-bracketing"
-
-    /**
-     * Seul système prédéfini : Canon Focus Bracketing (incréments 1 à 10). AUCUNE calibration n'est fournie :
-     * les incréments ne correspondent pas à un déplacement fixe (il dépend de l'objectif, de l'ouverture et de la distance).
-     */
-    fun systems() = listOf(
-        BracketingSystemDto(
-            CANON_ID, "Canon", "Canon Focus Bracketing", 1, 10,
-            "Incréments 1 à 10 : pas de déplacement physique fixe. Ajoutez vos propres mesures dans Calibrations.",
-        ),
-    )
-}
-
 object DefaultLibrary {
     const val R7_ID = "preset-canon-eos-r7"
     const val RF100_ID = "preset-canon-rf100-macro"
 
-    const val BRAND = "Canon"
     private const val FF_COC = 0.030
     private const val APSC_COC = 0.019
 
     private fun ff(id: String, name: String, wpx: Int, hpx: Int) =
-        SensorDto("preset-canon-$id", name, 36.0, 24.0, wpx, hpx, FF_COC, BRAND)
+        SensorDto("preset-canon-$id", name, 36.0, 24.0, wpx, hpx, FF_COC)
 
     private fun apsc(id: String, name: String, h: Double, wpx: Int, hpx: Int) =
-        SensorDto("preset-canon-$id", name, 22.3, h, wpx, hpx, APSC_COC, BRAND)
+        SensorDto("preset-canon-$id", name, 22.3, h, wpx, hpx, APSC_COC)
 
     private fun lens(id: String, name: String, focal: Double, max: Double, min: Double, mag: Double? = null) =
-        LensDto("preset-canon-$id", name, focal, max, min, mag, 1.0, BRAND)
+        LensDto("preset-canon-$id", name, focal, max, min, mag, 1.0)
 
     /**
      * Boîtiers Canon EOS R (capteurs 36 × 24 mm et 22,3 × 14,8/14,9 mm) et objectifs RF à focale fixe.
@@ -40,7 +24,7 @@ object DefaultLibrary {
      * Les zooms ne sont pas inclus (ouverture variable) : à ajouter via l'écran des profils.
      */
     private val presetSensors = listOf(
-        SensorDto(R7_ID, "Canon EOS R7", 22.3, 14.8, 6960, 4640, APSC_COC, BRAND),
+        SensorDto(R7_ID, "Canon EOS R7", 22.3, 14.8, 6960, 4640, APSC_COC),
         apsc("eos-r10", "Canon EOS R10", 14.9, 6000, 4000),
         apsc("eos-r50", "Canon EOS R50", 14.9, 6000, 4000),
         apsc("eos-r50-v", "Canon EOS R50 V", 14.9, 6000, 4000),
@@ -57,7 +41,7 @@ object DefaultLibrary {
     )
 
     private val presetLenses = listOf(
-        LensDto(RF100_ID, "Canon RF100mm F2.8 L Macro IS USM", 100.0, 2.8, 32.0, 1.4, 1.0, BRAND),
+        LensDto(RF100_ID, "Canon RF100mm F2.8 L Macro IS USM", 100.0, 2.8, 32.0, 1.4, 1.0),
         lens("rf24-f18-macro", "Canon RF24mm F1.8 Macro IS STM", 24.0, 1.8, 22.0, 0.5),
         lens("rf35-f18-macro", "Canon RF35mm F1.8 Macro IS STM", 35.0, 1.8, 22.0, 0.5),
         lens("rf85-f2-macro", "Canon RF85mm F2 Macro IS STM", 85.0, 2.0, 22.0, 0.5),
@@ -72,12 +56,6 @@ object DefaultLibrary {
     )
 
     fun create() = ProfileLibrary(sensors = presetSensors, lenses = presetLenses)
-
-    /** Profils créés avant l'ajout des marques : les profils Canon prédéfinis reçoivent la marque « Canon ». */
-    fun migrate(library: ProfileLibrary): ProfileLibrary = library.copy(
-        sensors = library.sensors.map { if (it.id.startsWith("preset-canon-") && it.brand.isBlank()) it.copy(brand = BRAND) else it },
-        lenses = library.lenses.map { if (it.id.startsWith("preset-canon-") && it.brand.isBlank()) it.copy(brand = BRAND) else it },
-    )
 
     /** Ajoute les profils Canon absents (même id ou même nom = déjà présent). Ne modifie ni ne supprime rien. */
     fun addMissing(library: ProfileLibrary): ProfileLibrary {

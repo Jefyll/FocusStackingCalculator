@@ -1,7 +1,6 @@
 package focusstack.engine
 
 import kotlin.math.abs
-import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -21,8 +20,9 @@ class StackCalculatorTest {
         val i = input(aperture = 4.0, m = 1.0, depth = 5.0, overlap = 0.3)
         val r = StackCalculator.compute(i)
         val nEff = 8.0
-        val airy = 2.44 * 0.00055 * nEff
-        val usable = 2 * nEff * sqrt(0.019 * 0.019 - airy * airy)
+        // Critère pixel (2 px) contre flou de diffraction 2·λ·N_eff : le plus grand l'emporte.
+        val blur = maxOf(2 * sensor.pixelPitchMm, 2 * 0.00055 * nEff)
+        val usable = 2 * nEff * blur
         assertEquals(StackStatus.OK, r.status)
         assertTrue(abs(usable - r.usableDofMm) < 1e-12)
         val expectedN = kotlin.math.ceil((5.0 - usable) / (usable * 0.7)).toInt() + 1
@@ -37,11 +37,46 @@ class StackCalculatorTest {
         assertTrue(r.shots[0].sharpStartMm <= 0.0 && r.shots[0].sharpEndMm >= 0.5)
     }
 
-    @Test fun diffractionLimitedIsReportedNotThrown() {
-        val r = StackCalculator.compute(input(aperture = 32.0, m = 2.0, depth = 2.0))
-        assertEquals(StackStatus.DIFFRACTION_LIMITED, r.status)
-        assertEquals(0, r.numberOfShots)
-        assertTrue(r.shots.isEmpty())
+    @Test fun closingApertureNeverCollapsesDepthOfField() {
+        // Ancien modèle : f/8 à 1:1 sur R7 donnait « aucune prise ». La DOF doit croître avec N.
+        val dofs = standardAperturesFor(lens).map { StackCalculator.compute(input(aperture = it, m = 1.0)).usableDofMm }
+        for (k in 1 until dofs.size) assertTrue(dofs[k] > dofs[k - 1], "DOF non croissante")
+        val f8 = StackCalculator.compute(input(aperture = 8.0, m = 1.0))
+        assertEquals(StackStatus.OK, f8.status)
+        assertTrue(f8.diffractionDominated)
+        val f32 = StackCalculator.compute(input(aperture = 32.0, m = 2.0, depth = 2.0))
+        assertEquals(StackStatus.OK, f32.status)
+        assertTrue(f32.warnings.any { it.contains("diffraction") })
+    }
+
+    @Test fun printCriterionIsLooserThanPixelCriterion() {
+        val pix = StackCalculator.compute(input(aperture = 2.8))
+        val print = StackCalculator.compute(input(aperture = 2.8).copy(criterion = SharpnessCriterion.PRINT))
+        assertTrue(print.numberOfShots < pix.numberOfShots)
+    }
+
+    @Test fun recommendedApertureAt1to1OnR7() {
+        // λ·N_eff ≤ 2 px -> N_eff ≤ 11,65 -> N ≤ 5,8 à 1:1 -> f/5,6.
+        assertEquals(5.6, StackCalculator.compute(input()).recommendedMaxAperture)
+    }
+
+    @Test fun railStepIsWholeMultipleAndKeepsCoverage() {
+        for (q in listOf(0.001, 0.005, 0.01, 0.05)) for (d in listOf(0.5, 3.0, 12.0)) for (o in listOf(0.1, 0.3, 0.5)) {
+            val r = StackCalculator.compute(input(depth = d, overlap = o).copy(railStepMm = q))
+            if (r.status == StackStatus.RAIL_TOO_COARSE) continue
+            assertEquals(StackStatus.OK, r.status)
+            if (r.numberOfShots > 1) {
+                val k = r.effectiveStepMm / q
+                assertTrue(abs(k - Math.round(k)) < 1e-6, "pas non multiple du rail")
+                assertEquals(Math.round(k).toInt(), r.railStepsPerMove)
+            }
+            assertCoverage(r)
+        }
+    }
+
+    @Test fun railTooCoarseIsReported() {
+        val r = StackCalculator.compute(input(aperture = 2.8, m = 2.0).copy(railStepMm = 1.0))
+        assertEquals(StackStatus.RAIL_TOO_COARSE, r.status)
     }
 
     @Test fun hugeSequenceIsFlagged() {
@@ -92,6 +127,7 @@ class StackCalculatorTest {
             val b = r.shots[k]
             assertTrue(b.sharpStartMm <= a.sharpEndMm + eps, "trou entre ${a.index} et ${b.index}")
             assertTrue(b.focusPositionMm > a.focusPositionMm)
+            assertTrue(b.coverageStartMm <= b.coverageEndMm + eps)
             assertTrue(abs((b.focusPositionMm - a.focusPositionMm) - r.effectiveStepMm) < eps)
         }
         // Le chevauchement effectif ne descend jamais sous le chevauchement demandé.
@@ -128,7 +164,7 @@ class StackCalculatorTest {
         assertTrue(b > a)
     }
 
-    @Test fun smallerApertureMeansMoreShotsUntilDiffractionDominates() {
+    @Test fun smallerApertureMeansFewerShotsButLessResolution() {
         val open = StackCalculator.compute(input(aperture = 2.8, m = 0.5, depth = 10.0))
         val closed = StackCalculator.compute(input(aperture = 8.0, m = 0.5, depth = 10.0))
         assertTrue(closed.numberOfShots < open.numberOfShots)
